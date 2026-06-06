@@ -1,8 +1,8 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.Ecomerce = void 0;
+exports.EcommerceConnector = void 0;
 const Prestashop_1 = require("./Ecommerce/Prestashop/Prestashop");
-class Ecomerce {
+class EcommerceConnector {
     api;
     ecommerce;
     constructor(platform, url, user, password) {
@@ -14,9 +14,9 @@ class Ecomerce {
                 throw new Error("Plataforma no soportada");
         }
     }
-    getECommerceAPI() {
+    getEcommerceApi() {
         return this.ecommerce;
     }
 }
-exports.Ecomerce = Ecomerce;
-//# sourceMappingURL=Ecomerce.js.map
+exports.EcommerceConnector = EcommerceConnector;
+//# sourceMappingURL=EcommerceConnector.js.map

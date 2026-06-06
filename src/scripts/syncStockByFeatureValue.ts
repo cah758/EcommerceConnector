@@ -1,6 +1,6 @@
 import "dotenv/config";
 import sql from "mssql";
-import { Ecomerce } from "../Ecomerce";
+import { EcommerceConnector } from "../EcommerceConnector";
 import { PrestashopStockGateway } from "../Ecommerce/Prestashop/Gateway/PrestashopStockGateway";
 import { StockRepository } from "../Repositories/SqlServer/StockRepository";
 import { FeatureValueCombinationStockSyncService } from "../Services/Stock/FeatureValueCombinationStockSyncService";
@@ -146,14 +146,14 @@ async function main() {
     try {
         console.log("✅ Conectado a SQL Server");
 
-        const ecommerce = new Ecomerce(
+        const ecommerce = new EcommerceConnector(
             "prestashop",
             PRESTASHOP_BASE_URL,
             PRESTASHOP_API_KEY,
             PRESTASHOP_SHOP_PASSWORD
         );
 
-        const prestashop: any = ecommerce.getECommerceAPI();
+        const prestashop: any = ecommerce.getEcommerceApi();
 
         const gateway = new PrestashopStockGateway(
             prestashop.combinations,

@@ -7,7 +7,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 require("dotenv/config");
 const mssql_1 = __importDefault(require("mssql"));
 const kafkajs_1 = require("kafkajs");
-const Ecomerce_1 = require("./Ecomerce");
+const EcommerceConnector_1 = require("./EcommerceConnector");
 const PrestashopStockGateway_1 = require("./Ecommerce/Prestashop/Gateway/PrestashopStockGateway");
 const StockRepository_1 = require("./Repositories/SqlServer/StockRepository");
 const StocksSyncService_1 = require("./Services/Stock/StocksSyncService");
@@ -37,7 +37,7 @@ async function main() {
     KAFKA_BROKERS = "192.168.5.198:29092", KAFKA_CLIENT_ID = "marketplace", KAFKA_GROUP_ID = "marketplace-grupodrop-es", KAFKA_TOPICS = "sincronizacion-conector-hermanos-pena.TIENDASDROP_2022.dbo.STOCKS", 
     // SQL Server
     SQL_HOST = "192.168.10.229", SQL_PORT = "1433", SQL_DB = "TIENDASDROP", SQL_USER = "dbzTiendasDrop", SQL_PASSWORD = "vago cemento abogado lingote poseer cama utopía tajo anillo opción dama galería", SQL_ENCRYPT = "false", SQL_TRUST_CERT = "true", 
-    // PrestaShop (usamos tu Ecomerce)
+    // PrestaShop
     PRESTASHOP_BASE_URL = "https://thesouthwear.com/api", PRESTASHOP_API_KEY = "UW8W7WCXK6PAW2AEFSERLNU1KJKTBPG2", PRESTASHOP_SHOP_PASSWORD = "", 
     // Almacenes permitidos
     ALLOWED_WAREHOUSES = "A,A1,A2,A3,A4,A5,A6,A7,A8,A9", 
@@ -74,10 +74,10 @@ async function main() {
     });
     console.log("✅ Conectado a SQL Server");
     // ============================
-    // 2) PrestaShop via tu Ecomerce
+    // 2) PrestaShop via EcommerceConnector
     // ============================
-    const ecommerce = new Ecomerce_1.Ecomerce("prestashop", PRESTASHOP_BASE_URL, PRESTASHOP_API_KEY, "");
-    const prestashop = ecommerce.getECommerceAPI();
+    const ecommerce = new EcommerceConnector_1.EcommerceConnector("prestashop", PRESTASHOP_BASE_URL, PRESTASHOP_API_KEY, "");
+    const prestashop = ecommerce.getEcommerceApi();
     // Resolver servicios por nombres (tolerante)
     // Resolver servicios por nombres (tolerante)
     const combinationService = pickService(prestashop, [
@@ -105,7 +105,7 @@ async function main() {
     ]);
     // Verificación MVP
     if (!combinationService || !stockService || !productOptionService || !productOptionValueService) {
-        console.error("❌ No he podido localizar todos los services necesarios en prestashop = ecommerce.getECommerceAPI()");
+        console.error("❌ No he podido localizar todos los services necesarios en prestashop = ecommerce.getEcommerceApi()");
         console.error("Servicios encontrados:", Object.keys(prestashop ?? {}));
         console.error("Necesito (con algún nombre equivalente): combinations, stock, productOptions, productOptionValues");
         process.exit(1);

@@ -33,13 +33,13 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-const Ecomerce_1 = require("./Ecomerce");
+const EcommerceConnector_1 = require("./EcommerceConnector");
 const console = __importStar(require("node:console"));
 // Configuración de prueba
 const baseURL = 'https://thesouthwear.com/api';
 const apiKey = 'UW8W7WCXK6PAW2AEFSERLNU1KJKTBPG2';
-const ecommerce = new Ecomerce_1.Ecomerce("prestashop", baseURL, apiKey, "");
-const prestashop = ecommerce.getECommerceAPI();
+const ecommerce = new EcommerceConnector_1.EcommerceConnector("prestashop", baseURL, apiKey, "");
+const prestashop = ecommerce.getEcommerceApi();
 const filters = {
     ean13: '999999999',
     supplier_reference: 'REF12345',
