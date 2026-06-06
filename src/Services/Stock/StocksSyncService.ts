@@ -21,6 +21,22 @@ export interface SqlStockRepository {
         key: StockKey,
         allowedWarehouses: Array<string | number>
     ): Promise<number>;
+
+    /**
+     * Resuelve el código de barras/EAN13 estable de la línea ERP.
+     * Evita depender del texto de COLOR/TALLA en PrestaShop.
+     */
+    findBarcodeForStockKey(key: StockKey): Promise<string | null>;
+
+    /**
+     * Recalcula stock usando el EAN13/CODBARRAS2 como puente entre
+     * combinaciones PrestaShop y líneas ERP.
+     */
+    sumStockByBarcodeAllowedWarehouses(
+        productId: number,
+        barcode: string,
+        allowedWarehouses: Array<string | number>
+    ): Promise<number>;
 }
 
 const normalize = (s: string) => (s ?? "").trim();
@@ -112,12 +128,28 @@ export class StockSyncService {
         // Normalización defensiva: qty no negativa
         const finalQty = Number.isFinite(qty) ? Math.max(0, Math.trunc(qty)) : 0;
 
-        // 2) Resolver combinación en PrestaShop por (Talla, Color)
-        const combinationId = await this.psGateway.resolveCombinationId(
-            key.productId,
-            key.talla,
-            key.color
-        );
+        // 2) Resolver EAN13/CODBARRAS2 desde ARTICULOSLIN para evitar depender
+        //    del texto de color/talla de PrestaShop.
+        const barcode = await this.sqlRepo.findBarcodeForStockKey(key);
+
+        let combinationId: number | null = null;
+
+        if (barcode) {
+            combinationId = await this.psGateway.resolveCombinationIdByEan13(
+                key.productId,
+                barcode
+            );
+        }
+
+        // Fallback de compatibilidad: si no hay EAN13 o no se encuentra la combinación,
+        // usamos la lógica anterior por Talla/Color.
+        if (!combinationId) {
+            combinationId = await this.psGateway.resolveCombinationId(
+                key.productId,
+                key.talla,
+                key.color
+            );
+        }
 
         // 3) Si no existe combinación (fase 1), log y terminar
         if (!combinationId) {
@@ -125,6 +157,7 @@ export class StockSyncService {
                 productId: key.productId,
                 talla: key.talla,
                 color: key.color,
+                barcode,
                 qty: finalQty,
             });
             return;
