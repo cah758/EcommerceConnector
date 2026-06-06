@@ -1,0 +1,1 @@
+{"version":3,"file":"XmlParserAdapter.js","sourceRoot":"","sources":["../../src/Core/XmlParserAdapter.ts"],"names":[],"mappings":";;;AAAA,kDAAoD;AAGpD,MAAa,gBAAgB;IACzB,KAAK,CAAC,aAAa,CAAC,IAAY;QAC5B,OAAO,IAAA,mBAAO,EAAC,IAAI,CAAC,CAAC;IACzB,CAAC;IACD,aAAa,CAAC,IAAS,EAAE,UAAmB;QACxC,8FAA8F;QAC9F,OAAO,IAAA,iBAAK,EAAC,IAAI,EAAE,YAAY,EAAE,UAAW,CAAC,CAAC;IAClD,CAAC;CACJ;AARD,4CAQC"}

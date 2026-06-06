@@ -1,0 +1,67 @@
+{
+  "name": "sincronizacion-conector-hermanos-pena",
+  "config": {
+  "connector.class": "io.debezium.connector.sqlserver.SqlServerConnector",
+  "snapshot.locking.mode": "shared",
+  "message.key.columns": "dbo.ALMACEN:CODALMACEN;dbo.ARTICULOS:CODARTICULO;dbo.ARTICULOSLIN:CODARTICULO,TALLA,COLOR;dbo.PRECIOSVENTA:TDTARFAV,CODARTICULO,TALLA,COLOR,CODEORMATO;dbo.STOCKS:CODARTICULO,TALLA,COLOR,CODALMACEN",
+  "max.queue.size": "20000",
+  "schema.history.internal.file.filename": "/tmp/schema-history-66gb.json",
+  "topic.prefix": "sincronizacion-conector-hermanos-pena",
+  "poll.interval.ms": "1000",
+  "value.converter": "org.apache.kafka.connect.json.JsonConverter",
+  "key.converter": "org.apache.kafka.connect.json.JsonConverter",
+  "producer.override.compression.type": "gzip",
+  "database.names": "TIENDASDROP",
+  "request.timeout.ms": "30000",
+  "snapshot.isolation.mode": "read_committed",
+  "snapshot.max.threads": "2",
+  "database.port": "1433",
+  "key.converter.schemas.enable": "true",
+  "max.request.size": "104857600",
+  "schema.history.internal": "io.debezium.storage.file.history.FileSchemaHistory",
+  "database.hostname": "192.168.10.229",
+  "database.password": "vago cemento abogado lingote poseer cama utopía tajo anillo opción dama galería",
+  "value.converter.schemas.enable": "false",
+  "name": "sincronizacion-conector-hermanos-pena",
+  "table.include.list": "dbo.ARTICULOS,dbo.ARTICULOSLIN,dbo.ALMACEN,dbo.PRECIOSVENTA,dbo.STOCKS",
+  "database.trustServerCertificate": "true",
+  "max.batch.size": "5000",
+  "snapshot.mode": "initial",
+  "connect.timeout.ms": "30000",
+  "database.user": "dbzTiendasDrop",
+  "database.sqlserver.agent.status.query": "SELECT CASE WHEN EXISTS (SELECT 1 FROM sys.dm_server_services WHERE status = 4 AND (servicename LIKE N'SQL Server Agent (%' OR servicename LIKE N'Agente SQL Server (%'))) THEN 1 ELSE 0 END"
+}
+}
+
+
+
+{
+  "name": "sincronizacion-conector-hermanos-pena",
+  "config": {
+    "connector.class": "io.debezium.connector.sqlserver.SqlServerConnector",
+    "snapshot.locking.mode": "shared",
+    "message.key.columns": "dbo.ALMACEN:CODALMACEN;dbo.ARTICULOS:CODARTICULO;dbo.ARTICULOSLIN:CODARTICULO,TALLA,COLOR;dbo.PRECIOSVENTA:IDTARFAV,CODARTICULO,TALLA,COLOR,CODFORMATO;dbo.STOCKS:CODARTICULO,TALLA,COLOR,CODALMACEN",
+    "max.queue.size": "20000",
+    "schema.history.internal.file.filename": "/tmp/schema-history-66gb.json",
+    "topic.prefix": "sincronizacion-conector-hermanos-pena",
+    "poll.interval.ms": "1000",
+    "value.converter": "org.apache.kafka.connect.json.JsonConverter",
+    "key.converter": "org.apache.kafka.connect.json.JsonConverter",
+    "producer.override.compression.type": "gzip",
+    "database.names": "TIENDASDROP",
+    "snapshot.isolation.mode": "read_committed",
+    "snapshot.max.threads": "2",
+    "database.port": "1433",
+    "key.converter.schemas.enable": "true",
+    "schema.history.internal": "io.debezium.storage.file.history.FileSchemaHistory",
+    "database.hostname": "192.168.10.229",
+    "database.password": "vago cemento abogado lingote poseer cama utopía tajo anillo opción dama galería",
+    "value.converter.schemas.enable": "false",
+    "table.include.list": "dbo.ARTICULOS,dbo.ARTICULOSLIN,dbo.ALMACEN,dbo.PRECIOSVENTA,dbo.STOCKS",
+    "database.trustServerCertificate": "true",
+    "max.batch.size": "5000",
+    "snapshot.mode": "initial",
+    "database.user": "dbzTiendasDrop",
+    "database.sqlserver.agent.status.query": "SELECT CASE WHEN EXISTS (SELECT 1 FROM sys.dm_server_services WHERE status = 4 AND (servicename LIKE N'SQL Server Agent (%' OR servicename LIKE N'Agente SQL Server (%'))) THEN 1 ELSE 0 END"
+  }
+}

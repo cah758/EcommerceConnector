@@ -1,0 +1,22 @@
+{
+  "compilerOptions": {
+    "lib": ["es2021"], // Define las bibliotecas compatibles
+    "target": "ESNext", // Versión moderna de JavaScript
+    "module": "commonjs", // Módulos de Node.js
+    "moduleResolution": "node", // Resolver módulos como Node.js
+    "esModuleInterop": true, // Compatibilidad con módulos ES6
+    "outDir": "./dist", // Carpeta de salida para los archivos compilados
+    "emitDecoratorMetadata": true, // Requerido para TypeORM
+    "experimentalDecorators": true, // Requerido para TypeORM
+    "sourceMap": true, // Genera mapas de fuente para depuración
+    "allowSyntheticDefaultImports": true, // Permite importar módulos sin usar `default`
+    "baseUrl": "./src", // Base de las rutas del proyecto
+    "paths": {
+      "*": ["*"] // Permite importar rutas relativas desde la raíz
+    },
+    "skipLibCheck": true
+  },
+  "include": ["src/**/*", "src/@types/**/*.d.ts",  "tests/**/*.ts"], // Incluye todo en src y los tipos personalizados,
+  "exclude": ["node_modules", "dist"] // Excluye directorios no relevantes para la compilación
+}
+
