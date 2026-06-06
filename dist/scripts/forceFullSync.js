@@ -10,6 +10,7 @@ const PrestashopStockGateway_1 = require("../Ecommerce/Prestashop/Gateway/Presta
 const concurrency_1 = require("../Utils/concurrency");
 const normalize = (s) => (s ?? "").trim();
 const keyOf = (productId, talla, color) => `${productId}|${normalize(talla)}|${normalize(color)}`;
+const barcodeKeyOf = (productId, barcode) => `${productId}|${normalize(barcode).replace(/\s+/g, "")}`;
 function parseCsvList(s) {
     return (s ?? "").split(",").map(x => x.trim()).filter(Boolean);
 }
@@ -69,64 +70,61 @@ async function main() {
     const prestashop = ecommerce.getEcommerceApi();
     // 3) Gateway
     const gateway = new PrestashopStockGateway_1.PrestashopStockGateway(prestashop.combinations, prestashop.stocks, prestashop.productOptions, prestashop.productValues);
-    // 4) Resolver IDs de grupos Talla/Color (robusto)
-    const optAll = await prestashop.productOptions.getAll();
-    const optionsArr = asArray(optAll).filter(Boolean);
-    if (optionsArr.length === 0) {
-        console.error("❌ productOptions.getAll() devolvió vacío. Revisa acceso a /product_options");
-        process.exit(1);
-    }
+    // 4) Resolver IDs de grupos Talla/Color solo como fallback.
+    //    El camino principal ahora es EAN13/CODBARRAS2.
+    const valueMap = new Map();
     let tallaGroupId = null;
     let colorGroupId = null;
-    for (const opt of optionsArr) {
-        if (!opt)
-            continue;
-        const rawId = opt.id;
-        if (rawId === undefined || rawId === null)
-            continue;
-        const id = Number(rawId);
-        const name = extractMultilangName(opt.name).toLowerCase();
-        if (!Number.isFinite(id) || !name)
-            continue;
-        if (name === "talla")
-            tallaGroupId = id;
-        if (name === "color")
-            colorGroupId = id;
+    try {
+        const optAll = await prestashop.productOptions.getAll();
+        const optionsArr = asArray(optAll).filter(Boolean);
+        for (const opt of optionsArr) {
+            if (!opt)
+                continue;
+            const rawId = opt.id;
+            if (rawId === undefined || rawId === null)
+                continue;
+            const id = Number(rawId);
+            const name = extractMultilangName(opt.name).toLowerCase();
+            if (!Number.isFinite(id) || !name)
+                continue;
+            if (name === "talla")
+                tallaGroupId = id;
+            if (name === "color")
+                colorGroupId = id;
+        }
+        if (tallaGroupId && colorGroupId) {
+            const valAll = await prestashop.productValues.getAll();
+            const valuesArr = asArray(valAll).filter(Boolean);
+            for (const v of valuesArr) {
+                if (!v)
+                    continue;
+                const rawId = v.id;
+                const rawGroupId = v.id_attribute_group;
+                if (rawId === undefined || rawId === null)
+                    continue;
+                if (rawGroupId === undefined || rawGroupId === null)
+                    continue;
+                const id = Number(rawId);
+                const groupId = Number(rawGroupId);
+                if (!Number.isFinite(id) || !Number.isFinite(groupId))
+                    continue;
+                if (groupId !== tallaGroupId && groupId !== colorGroupId)
+                    continue;
+                const name = extractMultilangName(v.name);
+                if (!name)
+                    continue;
+                valueMap.set(id, { groupId, name });
+            }
+            console.log(`✅ Fallback Talla/Color disponible: ${valueMap.size} valores`);
+        }
+        else {
+            console.warn("⚠️ Fallback Talla/Color no disponible: no se resolvieron ambos grupos");
+        }
     }
-    if (!tallaGroupId || !colorGroupId) {
-        console.error("❌ No pude resolver grupos Talla/Color. Nombres disponibles (debug):");
-        console.log(optionsArr.slice(0, 30).map(o => ({
-            id: o?.id,
-            name: extractMultilangName(o?.name),
-        })));
-        throw new Error(`No pude resolver grupos. tallaGroupId=${tallaGroupId} colorGroupId=${colorGroupId}`);
+    catch (error) {
+        console.warn("⚠️ Fallback Talla/Color desactivado por error resolviendo atributos", error);
     }
-    console.log("✅ Grupos:", { tallaGroupId, colorGroupId });
-    // 5) Precargar valores SOLO talla/color
-    const valAll = await prestashop.productValues.getAll();
-    const valuesArr = asArray(valAll).filter(Boolean);
-    const valueMap = new Map();
-    for (const v of valuesArr) {
-        if (!v)
-            continue;
-        const rawId = v.id;
-        const rawGroupId = v.id_attribute_group;
-        if (rawId === undefined || rawId === null)
-            continue;
-        if (rawGroupId === undefined || rawGroupId === null)
-            continue;
-        const id = Number(rawId);
-        const groupId = Number(rawGroupId);
-        if (!Number.isFinite(id) || !Number.isFinite(groupId))
-            continue;
-        if (groupId !== tallaGroupId && groupId !== colorGroupId)
-            continue;
-        const name = extractMultilangName(v.name);
-        if (!name)
-            continue;
-        valueMap.set(id, { groupId, name });
-    }
-    console.log(`✅ valueMap cargado: ${valueMap.size} valores (talla/color)`);
     // 6) Precargar STOCK SQL agrupado
     const req = pool.request();
     const inParams = [];
@@ -137,27 +135,47 @@ async function main() {
     });
     const sqlQuery = `
         SELECT
-            CODARTICULO AS productId,
-            TALLA AS talla,
-            COLOR AS color,
-            COALESCE(SUM(STOCK),0) AS stockTotal
-        FROM dbo.STOCKS
-        WHERE STOCK > 0
-          AND CODALMACEN IN (${inParams.join(",")})
-        GROUP BY CODARTICULO, TALLA, COLOR
+            s.CODARTICULO AS productId,
+            s.TALLA AS talla,
+            s.COLOR AS color,
+            NULLIF(LTRIM(RTRIM(al.CODBARRAS2)), '') AS barcode,
+            COALESCE(SUM(s.STOCK),0) AS stockTotal
+        FROM dbo.STOCKS s
+        LEFT JOIN (
+            SELECT DISTINCT
+                CODARTICULO,
+                TALLA,
+                COLOR,
+                NULLIF(LTRIM(RTRIM(CODBARRAS2)), '') AS CODBARRAS2
+            FROM dbo.ARTICULOSLIN
+            WHERE NULLIF(LTRIM(RTRIM(CODBARRAS2)), '') IS NOT NULL
+        ) al
+          ON al.CODARTICULO = s.CODARTICULO
+         AND al.TALLA = s.TALLA
+         AND al.COLOR = s.COLOR
+        WHERE s.STOCK > 0
+          AND s.CODALMACEN IN (${inParams.join(",")})
+        GROUP BY s.CODARTICULO, s.TALLA, s.COLOR, NULLIF(LTRIM(RTRIM(al.CODBARRAS2)), '')
     `;
     const rs = await req.query(sqlQuery);
     const stockMap = new Map();
+    const stockByBarcodeMap = new Map();
     for (const row of rs.recordset ?? []) {
         const productId = Number(row.productId);
         const talla = String(row.talla ?? "").trim();
         const color = String(row.color ?? "").trim();
+        const barcode = String(row.barcode ?? "").trim();
         const qty = Number(row.stockTotal ?? 0);
-        if (!Number.isFinite(productId) || !talla || !color)
+        const safeQty = Number.isFinite(qty) ? qty : 0;
+        if (!Number.isFinite(productId))
             continue;
-        stockMap.set(keyOf(productId, talla, color), Number.isFinite(qty) ? qty : 0);
+        if (talla && color)
+            stockMap.set(keyOf(productId, talla, color), safeQty);
+        if (barcode)
+            stockByBarcodeMap.set(barcodeKeyOf(productId, barcode), safeQty);
     }
     console.log(`✅ stockMap cargado: ${stockMap.size} claves (CODARTICULO+TALLA+COLOR)`);
+    console.log(`✅ stockByBarcodeMap cargado: ${stockByBarcodeMap.size} claves (CODARTICULO+CODBARRAS2)`);
     // 7) Paginación combinaciones + updates
     let processed = 0;
     let updated = 0;
@@ -197,12 +215,15 @@ async function main() {
                 if (info.groupId === colorGroupId)
                     colorText = info.name;
             }
-            if (!tallaText || !colorText) {
+            const ean13 = String(comb.ean13 ?? "").trim();
+            if (!ean13 && (!tallaText || !colorText)) {
                 skippedNoKey++;
                 processed++;
                 continue;
             }
-            const qty = stockMap.get(keyOf(productId, tallaText, colorText)) ?? 0;
+            const qty = ean13
+                ? stockByBarcodeMap.get(barcodeKeyOf(productId, ean13)) ?? 0
+                : stockMap.get(keyOf(productId, tallaText, colorText)) ?? 0;
             jobs.push({ productId, combinationId, qty });
             processed++;
         }

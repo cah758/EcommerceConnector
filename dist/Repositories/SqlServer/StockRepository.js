@@ -32,13 +32,7 @@ class StockRepository {
         request.input("codArticulo", mssql_1.default.Int, key.productId);
         request.input("talla", mssql_1.default.VarChar(50), key.talla);
         request.input("color", mssql_1.default.VarChar(50), key.color);
-        // Parámetros dinámicos para almacenes
-        const almacenesParams = [];
-        allowedWarehouses.forEach((almacen, index) => {
-            const paramName = `alm${index}`;
-            almacenesParams.push(`@${paramName}`);
-            request.input(paramName, mssql_1.default.VarChar(50), almacen);
-        });
+        const almacenesParams = this.bindWarehouses(request, allowedWarehouses);
         const query = `
       SELECT
         COALESCE(SUM(STOCK), 0) AS STOCK_TOTAL
@@ -52,6 +46,71 @@ class StockRepository {
         const result = await request.query(query);
         const value = result.recordset?.[0]?.STOCK_TOTAL;
         return Number.isFinite(value) ? Number(value) : 0;
+    }
+    /**
+     * Busca el EAN13/CODBARRAS2 de la línea ERP correspondiente a
+     * CODARTICULO + TALLA + COLOR.
+     */
+    async findBarcodeForStockKey(key) {
+        const request = this.pool.request();
+        request.input("codArticulo", mssql_1.default.Int, key.productId);
+        request.input("talla", mssql_1.default.VarChar(50), key.talla);
+        request.input("color", mssql_1.default.VarChar(50), key.color);
+        const query = `
+      SELECT TOP 1
+        NULLIF(LTRIM(RTRIM(CODBARRAS2)), '') AS BARCODE
+      FROM dbo.ARTICULOSLIN
+      WHERE CODARTICULO = @codArticulo
+        AND TALLA = @talla
+        AND COLOR = @color
+        AND NULLIF(LTRIM(RTRIM(CODBARRAS2)), '') IS NOT NULL
+    `;
+        const result = await request.query(query);
+        const value = result.recordset?.[0]?.BARCODE;
+        return value ? String(value).trim() : null;
+    }
+    /**
+     * Recalcula stock usando ARTICULOSLIN.CODBARRAS2 como clave estable
+     * contra combination.ean13 de PrestaShop.
+     */
+    async sumStockByBarcodeAllowedWarehouses(productId, barcode, allowedWarehouses) {
+        if (!allowedWarehouses.length)
+            return 0;
+        const normalizedBarcode = String(barcode ?? "").trim();
+        if (!normalizedBarcode)
+            return 0;
+        const request = this.pool.request();
+        request.input("codArticulo", mssql_1.default.Int, productId);
+        request.input("barcode", mssql_1.default.VarChar(50), normalizedBarcode);
+        const almacenesParams = this.bindWarehouses(request, allowedWarehouses);
+        const query = `
+      SELECT
+        COALESCE(SUM(s.STOCK), 0) AS STOCK_TOTAL
+      FROM ${this.tableName} s
+      WHERE s.CODARTICULO = @codArticulo
+        AND s.CODALMACEN IN (${almacenesParams.join(", ")})
+        AND s.STOCK > 0
+        AND EXISTS (
+            SELECT 1
+            FROM dbo.ARTICULOSLIN al
+            WHERE al.CODARTICULO = s.CODARTICULO
+              AND al.TALLA = s.TALLA
+              AND al.COLOR = s.COLOR
+              AND NULLIF(LTRIM(RTRIM(al.CODBARRAS2)), '') = @barcode
+        )
+    `;
+        const result = await request.query(query);
+        const value = result.recordset?.[0]?.STOCK_TOTAL;
+        return Number.isFinite(value) ? Number(value) : 0;
+    }
+    bindWarehouses(request, allowedWarehouses) {
+        const almacenesParams = [];
+        allowedWarehouses.forEach((almacen, index) => {
+            const paramName = `alm${index}`;
+            almacenesParams.push(`@${paramName}`);
+            request.input(paramName, mssql_1.default.VarChar(50), almacen);
+        });
+        return almacenesParams;
     }
 }
 exports.StockRepository = StockRepository;

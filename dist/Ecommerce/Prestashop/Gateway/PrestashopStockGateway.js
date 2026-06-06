@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.PrestashopStockGateway = void 0;
 const node_console_1 = __importDefault(require("node:console"));
 const normalize = (s) => (s ?? "").trim();
+const normalizeBarcode = (s) => normalize(s).replace(/\s+/g, "");
 function getMultilangText(nameField) {
     if (!nameField)
         return [];
@@ -72,6 +73,36 @@ class PrestashopStockGateway {
         // 3) Resolver combinación
         const combId = await this.findCombinationIdByValueIds(productId, tallaValueId, colorValueId);
         return combId ?? null;
+    }
+    /**
+     * Resuelve id_product_attribute por EAN13/CODBARRAS2.
+     * Este es el camino preferente porque evita depender de nombres de color/talla
+     * que pueden no coincidir entre ERP y PrestaShop.
+     */
+    async resolveCombinationIdByEan13(productId, ean13) {
+        const normalizedEan13 = normalizeBarcode(ean13);
+        if (!normalizedEan13)
+            return null;
+        const combs = await this.getCombinationsByProduct(productId);
+        const matches = combs
+            .filter((comb) => normalizeBarcode(String(comb?.ean13 ?? "")) === normalizedEan13)
+            .map((comb) => Number(comb.id))
+            .filter((id) => Number.isFinite(id));
+        if (matches.length === 1)
+            return matches[0];
+        if (matches.length === 0) {
+            node_console_1.default.warn("⚠️ No existe combinación PrestaShop con EAN13", {
+                productId,
+                ean13: normalizedEan13,
+            });
+            return null;
+        }
+        node_console_1.default.warn("⚠️ Resolución ambigua: varias combinaciones coinciden con EAN13", {
+            productId,
+            ean13: normalizedEan13,
+            matches,
+        });
+        return null;
     }
     /**
      * Actualiza quantity para la combinación (stock_availables)

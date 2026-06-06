@@ -76,14 +76,25 @@ class StockSyncService {
         const qty = await this.sqlRepo.sumStockAllowedWarehouses(key, this.allowedWarehouses);
         // Normalización defensiva: qty no negativa
         const finalQty = Number.isFinite(qty) ? Math.max(0, Math.trunc(qty)) : 0;
-        // 2) Resolver combinación en PrestaShop por (Talla, Color)
-        const combinationId = await this.psGateway.resolveCombinationId(key.productId, key.talla, key.color);
+        // 2) Resolver EAN13/CODBARRAS2 desde ARTICULOSLIN para evitar depender
+        //    del texto de color/talla de PrestaShop.
+        const barcode = await this.sqlRepo.findBarcodeForStockKey(key);
+        let combinationId = null;
+        if (barcode) {
+            combinationId = await this.psGateway.resolveCombinationIdByEan13(key.productId, barcode);
+        }
+        // Fallback de compatibilidad: si no hay EAN13 o no se encuentra la combinación,
+        // usamos la lógica anterior por Talla/Color.
+        if (!combinationId) {
+            combinationId = await this.psGateway.resolveCombinationId(key.productId, key.talla, key.color);
+        }
         // 3) Si no existe combinación (fase 1), log y terminar
         if (!combinationId) {
             console.warn("⚠️ Combinación NO existe en PrestaShop (fase 1: solo log)", {
                 productId: key.productId,
                 talla: key.talla,
                 color: key.color,
+                barcode,
                 qty: finalQty,
             });
             return;

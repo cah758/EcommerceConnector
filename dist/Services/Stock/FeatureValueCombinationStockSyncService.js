@@ -120,7 +120,7 @@ class FeatureValueCombinationStockSyncService {
                 });
                 continue;
             }
-            console.log(`📌 Preparada combinación ${job.combinationId}: ${job.talla}/${job.color} → stock ${job.quantity}`);
+            console.log(`📌 Preparada combinación ${job.combinationId}: ${this.formatJobKey(job)} → stock ${job.quantity}`);
             jobs.push(job);
         }
         console.log("🚚 Jobs generados", {
@@ -242,7 +242,7 @@ class FeatureValueCombinationStockSyncService {
                         });
                         continue;
                     }
-                    console.log(`📌 Preparada combinación ${job.combinationId}: ${job.talla}/${job.color} → stock ${job.quantity}`);
+                    console.log(`📌 Preparada combinación ${job.combinationId}: ${this.formatJobKey(job)} → stock ${job.quantity}`);
                     jobs.push(job);
                 }
             }
@@ -274,6 +274,21 @@ class FeatureValueCombinationStockSyncService {
                 combination,
             });
             return null;
+        }
+        const ean13 = readText(combination.ean13);
+        if (ean13) {
+            const quantity = await this.sqlRepo.sumStockByBarcodeAllowedWarehouses(productId, ean13, this.allowedWarehouses);
+            const finalQuantity = Number.isFinite(quantity)
+                ? Math.max(0, Math.trunc(quantity))
+                : 0;
+            return {
+                productId,
+                combinationId,
+                ean13,
+                talla: "",
+                color: "",
+                quantity: finalQuantity,
+            };
         }
         let talla = null;
         let color = null;
@@ -320,7 +335,7 @@ class FeatureValueCombinationStockSyncService {
     async executeJobs(jobs, concurrency, dryRun, result) {
         await (0, concurrency_1.runWithConcurrency)(jobs, concurrency, async (job) => {
             try {
-                console.log(`${dryRun ? "🧪 DRY-RUN" : "🔄 Actualizando"} producto ${job.productId}, combinación ${job.combinationId}, ${job.talla}/${job.color}, stock ${job.quantity}`);
+                console.log(`${dryRun ? "🧪 DRY-RUN" : "🔄 Actualizando"} producto ${job.productId}, combinación ${job.combinationId}, ${this.formatJobKey(job)}, stock ${job.quantity}`);
                 if (!dryRun) {
                     await this.psGateway.updateCombinationStock(job.productId, job.combinationId, job.quantity);
                 }
@@ -332,6 +347,7 @@ class FeatureValueCombinationStockSyncService {
                 console.error("❌ Error sincronizando combinación", {
                     productId: job.productId,
                     combinationId: job.combinationId,
+                    ean13: job.ean13,
                     talla: job.talla,
                     color: job.color,
                     quantity: job.quantity,
@@ -339,6 +355,11 @@ class FeatureValueCombinationStockSyncService {
                 });
             }
         });
+    }
+    formatJobKey(job) {
+        if (job.ean13)
+            return `EAN13 ${job.ean13}`;
+        return `${job.talla}/${job.color}`;
     }
     async resolveAttributeValueInfo(valueId) {
         if (this.optionValueCache.has(valueId)) {
