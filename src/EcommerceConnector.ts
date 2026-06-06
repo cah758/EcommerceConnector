@@ -4,7 +4,7 @@ import {ApiService} from "./Core/ApiService";
 import * as console from "node:console";
 
 
-export class Ecomerce {
+export class EcommerceConnector {
 
     api: ApiService;
     ecommerce: EcommerceBase;
@@ -21,7 +21,7 @@ export class Ecomerce {
     }
 
 
-    getECommerceAPI(): EcommerceBase {
+    getEcommerceApi(): EcommerceBase {
         return this.ecommerce;
     }
 

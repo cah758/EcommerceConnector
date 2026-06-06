@@ -5,7 +5,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 Object.defineProperty(exports, "__esModule", { value: true });
 require("dotenv/config");
 const mssql_1 = __importDefault(require("mssql"));
-const Ecomerce_1 = require("../Ecomerce");
+const EcommerceConnector_1 = require("../EcommerceConnector");
 const PrestashopStockGateway_1 = require("../Ecommerce/Prestashop/Gateway/PrestashopStockGateway");
 const StockRepository_1 = require("../Repositories/SqlServer/StockRepository");
 const FeatureValueCombinationStockSyncService_1 = require("../Services/Stock/FeatureValueCombinationStockSyncService");
@@ -53,8 +53,8 @@ async function main() {
     });
     try {
         console.log("✅ Conectado a SQL Server");
-        const ecommerce = new Ecomerce_1.Ecomerce("prestashop", PRESTASHOP_BASE_URL, PRESTASHOP_API_KEY, PRESTASHOP_SHOP_PASSWORD);
-        const prestashop = ecommerce.getECommerceAPI();
+        const ecommerce = new EcommerceConnector_1.EcommerceConnector("prestashop", PRESTASHOP_BASE_URL, PRESTASHOP_API_KEY, PRESTASHOP_SHOP_PASSWORD);
+        const prestashop = ecommerce.getEcommerceApi();
         const gateway = new PrestashopStockGateway_1.PrestashopStockGateway(prestashop.combinations, prestashop.stocks, prestashop.productOptions, prestashop.productValues);
         const stockRepository = new StockRepository_1.StockRepository(pool, STOCK_TABLE);
         const syncService = new FeatureValueCombinationStockSyncService_1.FeatureValueCombinationStockSyncService(prestashop.products, prestashop.combinations, prestashop.productOptions, prestashop.productValues, stockRepository, gateway, allowedWarehouses);

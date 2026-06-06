@@ -3,7 +3,7 @@ import "dotenv/config";
 import sql from "mssql";
 import { Kafka, logLevel } from "kafkajs";
 
-import { Ecomerce } from "./Ecomerce";
+import { EcommerceConnector } from "./EcommerceConnector";
 
 import { PrestashopStockGateway} from "./Ecommerce/Prestashop/Gateway/PrestashopStockGateway";
 import { StockRepository } from "./Repositories/SqlServer/StockRepository";
@@ -50,7 +50,7 @@ async function main() {
         SQL_ENCRYPT = "false",
         SQL_TRUST_CERT = "true",
 
-        // PrestaShop (usamos tu Ecomerce)
+        // PrestaShop
         PRESTASHOP_BASE_URL = "https://thesouthwear.com/api",
         PRESTASHOP_API_KEY = "UW8W7WCXK6PAW2AEFSERLNU1KJKTBPG2",
         PRESTASHOP_SHOP_PASSWORD = "",
@@ -98,10 +98,10 @@ async function main() {
     console.log("✅ Conectado a SQL Server");
 
     // ============================
-    // 2) PrestaShop via tu Ecomerce
+    // 2) PrestaShop via EcommerceConnector
     // ============================
-    const ecommerce = new Ecomerce("prestashop", PRESTASHOP_BASE_URL, PRESTASHOP_API_KEY, "");
-    const prestashop = ecommerce.getECommerceAPI();
+    const ecommerce = new EcommerceConnector("prestashop", PRESTASHOP_BASE_URL, PRESTASHOP_API_KEY, "");
+    const prestashop = ecommerce.getEcommerceApi();
 
     // Resolver servicios por nombres (tolerante)
 // Resolver servicios por nombres (tolerante)
@@ -134,7 +134,7 @@ async function main() {
 
     // Verificación MVP
     if (!combinationService || !stockService || !productOptionService || !productOptionValueService) {
-        console.error("❌ No he podido localizar todos los services necesarios en prestashop = ecommerce.getECommerceAPI()");
+        console.error("❌ No he podido localizar todos los services necesarios en prestashop = ecommerce.getEcommerceApi()");
         console.error("Servicios encontrados:", Object.keys(prestashop ?? {}));
         console.error("Necesito (con algún nombre equivalente): combinations, stock, productOptions, productOptionValues");
         process.exit(1);

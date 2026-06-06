@@ -5,7 +5,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 Object.defineProperty(exports, "__esModule", { value: true });
 require("dotenv/config");
 const mssql_1 = __importDefault(require("mssql"));
-const Ecomerce_1 = require("../Ecomerce");
+const EcommerceConnector_1 = require("../EcommerceConnector");
 const PrestashopStockGateway_1 = require("../Ecommerce/Prestashop/Gateway/PrestashopStockGateway");
 const concurrency_1 = require("../Utils/concurrency");
 const normalize = (s) => (s ?? "").trim();
@@ -65,8 +65,8 @@ async function main() {
     });
     console.log("✅ Conectado a SQL Server");
     // 2) PrestaShop API
-    const ecommerce = new Ecomerce_1.Ecomerce("prestashop", PRESTASHOP_BASE_URL, PRESTASHOP_API_KEY, PRESTASHOP_SHOP_PASSWORD);
-    const prestashop = ecommerce.getECommerceAPI();
+    const ecommerce = new EcommerceConnector_1.EcommerceConnector("prestashop", PRESTASHOP_BASE_URL, PRESTASHOP_API_KEY, PRESTASHOP_SHOP_PASSWORD);
+    const prestashop = ecommerce.getEcommerceApi();
     // 3) Gateway
     const gateway = new PrestashopStockGateway_1.PrestashopStockGateway(prestashop.combinations, prestashop.stocks, prestashop.productOptions, prestashop.productValues);
     // 4) Resolver IDs de grupos Talla/Color (robusto)

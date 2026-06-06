@@ -1,4 +1,4 @@
-import {Ecomerce} from "./Ecomerce";
+import {EcommerceConnector} from "./EcommerceConnector";
 import {EProduct} from "./Models/EProduct";
 import * as console from "node:console";
 
@@ -6,9 +6,9 @@ import * as console from "node:console";
 const baseURL = 'https://thesouthwear.com/api';
 const apiKey = 'UW8W7WCXK6PAW2AEFSERLNU1KJKTBPG2';
 
-const ecommerce = new Ecomerce("prestashop", baseURL,apiKey, "");
+const ecommerce = new EcommerceConnector("prestashop", baseURL,apiKey, "");
 
-const prestashop = ecommerce.getECommerceAPI();
+const prestashop = ecommerce.getEcommerceApi();
 const filters = {
     ean13: '999999999',
     supplier_reference: 'REF12345',
