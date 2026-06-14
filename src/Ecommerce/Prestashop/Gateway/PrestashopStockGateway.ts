@@ -6,6 +6,7 @@ import { ProductOptionValueService } from "../ProductOptionValueService";
 import type { ProductOption, ProductOptionValue } from "../../../Models/EProduct";
 import type { ECombination } from "../../../Models/ECombination";
 import type { StockAvailable } from "../../../Models/EStock";
+import type { EcommerceStockGateway } from "../../Base/StockGateway";
 import console from "node:console";
 
 const normalize = (s: string) => (s ?? "").trim();
@@ -28,7 +29,8 @@ function equalsText(a: string, b: string) {
 
 type CombCacheEntry = { ts: number; combs: ECombination[] };
 
-export class PrestashopStockGateway {
+export class PrestashopStockGateway implements EcommerceStockGateway {
+    public readonly platformName = "prestashop";
     // Cachés para rendimiento
     private groupIdCache = new Map<string, number>();      // "Talla" -> id_product_option
     private valueIdCache = new Map<string, number>();      // `${groupId}|${value}` -> id_product_option_value
@@ -123,6 +125,47 @@ export class PrestashopStockGateway {
         });
 
         return null;
+    }
+
+    public async syncStockByBarcode(input: {
+        productId: number;
+        talla: string;
+        color: string;
+        barcode: string | null;
+        quantity: number;
+    }): Promise<boolean> {
+        let combinationId: number | null = null;
+
+        if (input.barcode) {
+            combinationId = await this.resolveCombinationIdByEan13(
+                input.productId,
+                input.barcode
+            );
+        }
+
+        // Fallback de compatibilidad: si no hay EAN13 o no se encuentra la combinación,
+        // usamos la lógica anterior por Talla/Color.
+        if (!combinationId) {
+            combinationId = await this.resolveCombinationId(
+                input.productId,
+                input.talla,
+                input.color
+            );
+        }
+
+        if (!combinationId) {
+            console.warn("⚠️ Combinación NO existe en PrestaShop (fase 1: solo log)", {
+                productId: input.productId,
+                talla: input.talla,
+                color: input.color,
+                barcode: input.barcode,
+                qty: input.quantity,
+            });
+            return false;
+        }
+
+        await this.updateCombinationStock(input.productId, combinationId, input.quantity);
+        return true;
     }
 
     /**
