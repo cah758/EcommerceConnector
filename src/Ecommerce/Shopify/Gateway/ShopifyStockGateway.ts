@@ -17,6 +17,26 @@ type VariantBySkuResponse = {
     };
 };
 
+export type ShopifyStockVariant = VariantNode;
+
+export type ShopifyStockVariantPage = {
+    variants: ShopifyStockVariant[];
+    pageInfo: {
+        hasNextPage: boolean;
+        endCursor: string | null;
+    };
+};
+
+type VariantsPageResponse = {
+    productVariants: {
+        nodes: VariantNode[];
+        pageInfo: {
+            hasNextPage: boolean;
+            endCursor: string | null;
+        };
+    };
+};
+
 type InventorySetQuantitiesResponse = {
     inventorySetQuantities: {
         inventoryAdjustmentGroup?: { createdAt: string; reason: string; changes: Array<{ name: string; delta: number }> } | null;
@@ -79,6 +99,67 @@ export class ShopifyStockGateway implements EcommerceStockGateway {
             inventoryItemId: variant.inventoryItem.id,
             locationId: this.locationId,
             quantity: input.quantity,
+        });
+
+        return true;
+    }
+
+    public async listVariantsPage(first: number, after?: string | null): Promise<ShopifyStockVariantPage> {
+        const query = `
+            query VariantsPage($first: Int!, $after: String) {
+                productVariants(first: $first, after: $after) {
+                    nodes {
+                        id
+                        sku
+                        displayName
+                        product { legacyResourceId title }
+                        inventoryItem { id }
+                    }
+                    pageInfo { hasNextPage endCursor }
+                }
+            }
+        `;
+
+        const data = await this.api.graphql<VariantsPageResponse>(query, {
+            first: Math.max(1, Math.min(250, Math.trunc(first))),
+            after: after ?? null,
+        });
+
+        return {
+            variants: data.productVariants.nodes ?? [],
+            pageInfo: data.productVariants.pageInfo,
+        };
+    }
+
+    public async syncStockForVariant(variant: ShopifyStockVariant, quantity: number): Promise<boolean> {
+        const sku = normalizeBarcode(variant.sku);
+
+        if (!sku) {
+            console.warn("⚠️ Variante Shopify omitida sin SKU", {
+                variantId: variant.id,
+                displayName: variant.displayName,
+            });
+            return false;
+        }
+
+        if (!variant.inventoryItem?.id) {
+            console.warn("⚠️ Variante Shopify sin inventoryItem", {
+                variantId: variant.id,
+                sku,
+                displayName: variant.displayName,
+            });
+            return false;
+        }
+
+        await this.setInventoryQuantity(variant.inventoryItem.id, quantity, sku);
+
+        console.log("✅ Stock actualizado en Shopify", {
+            sku,
+            variantId: variant.id,
+            inventoryItemId: variant.inventoryItem.id,
+            productId: variant.product?.legacyResourceId,
+            locationId: this.locationId,
+            quantity,
         });
 
         return true;
