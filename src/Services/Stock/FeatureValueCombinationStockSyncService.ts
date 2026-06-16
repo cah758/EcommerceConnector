@@ -2,7 +2,7 @@ import { ProductServiceBase } from "../../Ecommerce/Base/ProductServiceBase";
 import { CombinationServiceBase } from "../../Ecommerce/Base/CombinationServiceBase";
 import { ProductOptionServiceBase } from "../../Ecommerce/Base/ProductOptionServiceBase";
 import { ProductOptionValueServiceBase } from "../../Ecommerce/Base/ProductOptionValueServiceBase";
-import { PrestashopStockGateway } from "../../Ecommerce/Prestashop/Gateway/PrestashopStockGateway";
+import type { EcommerceStockGateway } from "../../Ecommerce/Base/StockGateway";
 import { SqlStockRepository, StockKey } from "./StocksSyncService";
 import { EProduct } from "../../Models/EProduct";
 import { ECombination } from "../../Models/ECombination";
@@ -168,7 +168,7 @@ export class FeatureValueCombinationStockSyncService {
         private productOptionService: ProductOptionServiceBase,
         private productOptionValueService: ProductOptionValueServiceBase,
         private sqlRepo: SqlStockRepository,
-        private psGateway: PrestashopStockGateway,
+        private ecommerceGateway: EcommerceStockGateway,
         private allowedWarehouses: Array<string | number>
     ) {}
 
@@ -580,11 +580,25 @@ const products =
                 );
 
                 if (!dryRun) {
-                    await this.psGateway.updateCombinationStock(
-                        job.productId,
-                        job.combinationId,
-                        job.quantity
-                    );
+                    const updated = await this.ecommerceGateway.syncStockByBarcode({
+                        productId: job.productId,
+                        talla: job.talla,
+                        color: job.color,
+                        barcode: job.ean13 ?? null,
+                        quantity: job.quantity,
+                    });
+
+                    if (!updated) {
+                        console.warn("⚠️ Stock no sincronizado en ecommerce", {
+                            platform: this.ecommerceGateway.platformName,
+                            productId: job.productId,
+                            combinationId: job.combinationId,
+                            ean13: job.ean13,
+                            talla: job.talla,
+                            color: job.color,
+                            quantity: job.quantity,
+                        });
+                    }
                 }
 
                 result.combinationsUpdated++;

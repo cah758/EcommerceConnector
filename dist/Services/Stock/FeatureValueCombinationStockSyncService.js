@@ -70,19 +70,19 @@ class FeatureValueCombinationStockSyncService {
     productOptionService;
     productOptionValueService;
     sqlRepo;
-    psGateway;
+    ecommerceGateway;
     allowedWarehouses;
     optionValueCache = new Map();
     optionGroupNameCache = new Map();
     tallaGroupName = "talla";
     colorGroupName = "color";
-    constructor(productService, combinationService, productOptionService, productOptionValueService, sqlRepo, psGateway, allowedWarehouses) {
+    constructor(productService, combinationService, productOptionService, productOptionValueService, sqlRepo, ecommerceGateway, allowedWarehouses) {
         this.productService = productService;
         this.combinationService = combinationService;
         this.productOptionService = productOptionService;
         this.productOptionValueService = productOptionValueService;
         this.sqlRepo = sqlRepo;
-        this.psGateway = psGateway;
+        this.ecommerceGateway = ecommerceGateway;
         this.allowedWarehouses = allowedWarehouses;
     }
     async syncByProductId(options) {
@@ -337,7 +337,24 @@ class FeatureValueCombinationStockSyncService {
             try {
                 console.log(`${dryRun ? "🧪 DRY-RUN" : "🔄 Actualizando"} producto ${job.productId}, combinación ${job.combinationId}, ${this.formatJobKey(job)}, stock ${job.quantity}`);
                 if (!dryRun) {
-                    await this.psGateway.updateCombinationStock(job.productId, job.combinationId, job.quantity);
+                    const updated = await this.ecommerceGateway.syncStockByBarcode({
+                        productId: job.productId,
+                        talla: job.talla,
+                        color: job.color,
+                        barcode: job.ean13 ?? null,
+                        quantity: job.quantity,
+                    });
+                    if (!updated) {
+                        console.warn("⚠️ Stock no sincronizado en ecommerce", {
+                            platform: this.ecommerceGateway.platformName,
+                            productId: job.productId,
+                            combinationId: job.combinationId,
+                            ean13: job.ean13,
+                            talla: job.talla,
+                            color: job.color,
+                            quantity: job.quantity,
+                        });
+                    }
                 }
                 result.combinationsUpdated++;
                 console.log(`✅ ${dryRun ? "Simulado" : "Actualizado"} producto ${job.productId}, combinación ${job.combinationId}`);

@@ -1,9 +1,9 @@
 import "dotenv/config";
 import sql from "mssql";
 import { EcommerceConnector } from "../EcommerceConnector";
-import { PrestashopStockGateway } from "../Ecommerce/Prestashop/Gateway/PrestashopStockGateway";
 import { StockRepository } from "../Repositories/SqlServer/StockRepository";
 import { FeatureValueCombinationStockSyncService } from "../Services/Stock/FeatureValueCombinationStockSyncService";
+import { createConfiguredEcommerceGateway } from "./ecommerceGatewayFactory";
 
 function parseCsvList(value: string | undefined): string[] {
     return (value ?? "")
@@ -146,21 +146,21 @@ async function main() {
     try {
         console.log("✅ Conectado a SQL Server");
 
-        const ecommerce = new EcommerceConnector(
-            "prestashop",
-            PRESTASHOP_BASE_URL,
-            PRESTASHOP_API_KEY,
-            PRESTASHOP_SHOP_PASSWORD
-        );
+        const { platform, gateway, ecommerceApi } = createConfiguredEcommerceGateway();
 
-        const prestashop: any = ecommerce.getEcommerceApi();
+        // Este script filtra productos usando features de PrestaShop. Si el destino
+        // es Shopify, PrestaShop se usa solo como catálogo/filtro y el stock se
+        // escribe en Shopify por SKU/EAN13.
+        const prestashop: any = platform === "prestashop"
+            ? ecommerceApi
+            : new EcommerceConnector(
+                "prestashop",
+                PRESTASHOP_BASE_URL,
+                PRESTASHOP_API_KEY,
+                PRESTASHOP_SHOP_PASSWORD
+            ).getEcommerceApi();
 
-        const gateway = new PrestashopStockGateway(
-            prestashop.combinations,
-            prestashop.stocks,
-            prestashop.productOptions,
-            prestashop.productValues
-        );
+        console.log("✅ Ecommerce destino configurado:", gateway.platformName);
 
         const stockRepository = new StockRepository(pool, STOCK_TABLE);
 

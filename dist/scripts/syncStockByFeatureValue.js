@@ -6,9 +6,9 @@ Object.defineProperty(exports, "__esModule", { value: true });
 require("dotenv/config");
 const mssql_1 = __importDefault(require("mssql"));
 const EcommerceConnector_1 = require("../EcommerceConnector");
-const PrestashopStockGateway_1 = require("../Ecommerce/Prestashop/Gateway/PrestashopStockGateway");
 const StockRepository_1 = require("../Repositories/SqlServer/StockRepository");
 const FeatureValueCombinationStockSyncService_1 = require("../Services/Stock/FeatureValueCombinationStockSyncService");
+const ecommerceGatewayFactory_1 = require("./ecommerceGatewayFactory");
 function parseCsvList(value) {
     return (value ?? "")
         .split(",")
@@ -82,9 +82,14 @@ async function main() {
     });
     try {
         console.log("✅ Conectado a SQL Server");
-        const ecommerce = new EcommerceConnector_1.EcommerceConnector("prestashop", PRESTASHOP_BASE_URL, PRESTASHOP_API_KEY, PRESTASHOP_SHOP_PASSWORD);
-        const prestashop = ecommerce.getEcommerceApi();
-        const gateway = new PrestashopStockGateway_1.PrestashopStockGateway(prestashop.combinations, prestashop.stocks, prestashop.productOptions, prestashop.productValues);
+        const { platform, gateway, ecommerceApi } = (0, ecommerceGatewayFactory_1.createConfiguredEcommerceGateway)();
+        // Este script filtra productos usando features de PrestaShop. Si el destino
+        // es Shopify, PrestaShop se usa solo como catálogo/filtro y el stock se
+        // escribe en Shopify por SKU/EAN13.
+        const prestashop = platform === "prestashop"
+            ? ecommerceApi
+            : new EcommerceConnector_1.EcommerceConnector("prestashop", PRESTASHOP_BASE_URL, PRESTASHOP_API_KEY, PRESTASHOP_SHOP_PASSWORD).getEcommerceApi();
+        console.log("✅ Ecommerce destino configurado:", gateway.platformName);
         const stockRepository = new StockRepository_1.StockRepository(pool, STOCK_TABLE);
         const syncService = new FeatureValueCombinationStockSyncService_1.FeatureValueCombinationStockSyncService(prestashop.products, prestashop.combinations, prestashop.productOptions, prestashop.productValues, stockRepository, gateway, allowedWarehouses);
         await syncService.syncByFeatureValue({

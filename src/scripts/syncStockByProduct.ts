@@ -1,9 +1,9 @@
 import "dotenv/config";
 import sql from "mssql";
-import { EcommerceConnector } from "../EcommerceConnector";
-import { PrestashopStockGateway } from "../Ecommerce/Prestashop/Gateway/PrestashopStockGateway";
 import { StockRepository } from "../Repositories/SqlServer/StockRepository";
 import { FeatureValueCombinationStockSyncService } from "../Services/Stock/FeatureValueCombinationStockSyncService";
+import { StockSyncService, type StockKey } from "../Services/Stock/StocksSyncService";
+import { createConfiguredEcommerceGateway } from "./ecommerceGatewayFactory";
 
 function parseCsvList(value: string | undefined): string[] {
     return (value ?? "").split(",").map((x) => x.trim()).filter(Boolean);
@@ -27,6 +27,28 @@ function readBooleanArg(argName: string, envName: string, fallback = "false"): b
     return ["1", "true", "yes", "si", "sí"].includes(String(raw).toLowerCase());
 }
 
+async function findProductStockKeys(pool: sql.ConnectionPool, productId: number): Promise<StockKey[]> {
+    const result = await pool.request()
+        .input("productId", sql.Int, productId)
+        .query(`
+            SELECT DISTINCT
+                CODARTICULO AS productId,
+                LTRIM(RTRIM(TALLA)) AS talla,
+                LTRIM(RTRIM(COLOR)) AS color
+            FROM dbo.ARTICULOSLIN
+            WHERE CODARTICULO = @productId
+              AND NULLIF(LTRIM(RTRIM(CODBARRAS2)), '') IS NOT NULL
+        `);
+
+    return (result.recordset ?? [])
+        .map((row: any) => ({
+            productId: Number(row.productId),
+            talla: String(row.talla ?? "").trim(),
+            color: String(row.color ?? "").trim(),
+        }))
+        .filter((key) => Number.isFinite(key.productId) && key.talla && key.color);
+}
+
 async function main() {
     const {
         SQL_HOST = "192.168.0.19",
@@ -36,10 +58,6 @@ async function main() {
         SQL_PASSWORD = "",
         SQL_ENCRYPT = "false",
         SQL_TRUST_CERT = "true",
-
-        PRESTASHOP_BASE_URL = "",
-        PRESTASHOP_API_KEY = "",
-        PRESTASHOP_SHOP_PASSWORD = "",
 
         ALLOWED_WAREHOUSES = "",
         STOCK_TABLE = "dbo.STOCKS",
@@ -54,9 +72,6 @@ async function main() {
     const allowedWarehouses = parseCsvList(ALLOWED_WAREHOUSES);
 
     if (!SQL_PASSWORD) throw new Error("Falta SQL_PASSWORD en .env");
-    if (!PRESTASHOP_BASE_URL || !PRESTASHOP_API_KEY) {
-        throw new Error("Faltan PRESTASHOP_BASE_URL o PRESTASHOP_API_KEY en .env");
-    }
     if (!allowedWarehouses.length) throw new Error("ALLOWED_WAREHOUSES está vacío");
 
     const pool = await sql.connect({
@@ -74,17 +89,52 @@ async function main() {
     try {
         console.log("✅ Conectado a SQL Server");
 
-        const ecommerce = new EcommerceConnector("prestashop", PRESTASHOP_BASE_URL, PRESTASHOP_API_KEY, PRESTASHOP_SHOP_PASSWORD);
-        const prestashop: any = ecommerce.getEcommerceApi();
-
-        const gateway = new PrestashopStockGateway(
-            prestashop.combinations,
-            prestashop.stocks,
-            prestashop.productOptions,
-            prestashop.productValues
-        );
-
+        const { platform, gateway, ecommerceApi } = createConfiguredEcommerceGateway();
         const stockRepository = new StockRepository(pool, STOCK_TABLE);
+
+        console.log("✅ Ecommerce destino configurado:", gateway.platformName);
+
+        if (platform === "shopify") {
+            const keys = await findProductStockKeys(pool, productId);
+            const syncService = new StockSyncService(stockRepository, gateway, allowedWarehouses, 0);
+
+            console.log("🚀 Sync Shopify por producto iniciado", {
+                productId,
+                keys: keys.length,
+                concurrency: Number(CONCURRENCY) || 3,
+                dryRun,
+            });
+
+            let updated = 0;
+            let errors = 0;
+
+            const { runWithConcurrency } = await import("../Utils/concurrency");
+            await runWithConcurrency(keys, Math.max(1, Number(CONCURRENCY) || 3), async (key) => {
+                try {
+                    if (dryRun) {
+                        const barcode = await stockRepository.findBarcodeForStockKey(key);
+                        const qty = await stockRepository.sumStockAllowedWarehouses(key, allowedWarehouses);
+                        console.log("🧪 DRY-RUN Shopify", { ...key, barcode, quantity: qty });
+                    } else {
+                        await syncService.syncNow(key);
+                    }
+                    updated++;
+                } catch (error) {
+                    errors++;
+                    console.error("❌ Error sincronizando línea Shopify", { key, error });
+                }
+            });
+
+            console.log("🏁 Sync Shopify por producto finalizado", {
+                productId,
+                processed: keys.length,
+                updated,
+                errors,
+            });
+            return;
+        }
+
+        const prestashop: any = ecommerceApi;
         const syncService = new FeatureValueCombinationStockSyncService(
             prestashop.products,
             prestashop.combinations,

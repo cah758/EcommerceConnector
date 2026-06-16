@@ -3,6 +3,7 @@ import sql from "mssql";
 import { EcommerceConnector } from "../EcommerceConnector";
 import { PrestashopStockGateway } from "../Ecommerce/Prestashop/Gateway/PrestashopStockGateway";
 import { runWithConcurrency } from "../Utils/concurrency";
+import { createConfiguredEcommerceGateway, readEcommercePlatform } from "./ecommerceGatewayFactory";
 
 const normalize = (s: string) => (s ?? "").trim();
 
@@ -62,8 +63,9 @@ async function main() {
     } = process.env;
 
     const allowedWarehouses = parseCsvList(ALLOWED_WAREHOUSES);
+    const ecommercePlatform = readEcommercePlatform();
     if (!allowedWarehouses.length) throw new Error("ALLOWED_WAREHOUSES vacío (ej: 1,2,3)");
-    if (!PRESTASHOP_BASE_URL || !PRESTASHOP_API_KEY) throw new Error("Faltan PRESTASHOP_BASE_URL o PRESTASHOP_API_KEY");
+    if (ecommercePlatform === "prestashop" && (!PRESTASHOP_BASE_URL || !PRESTASHOP_API_KEY)) throw new Error("Faltan PRESTASHOP_BASE_URL o PRESTASHOP_API_KEY");
 
     const pageSize = Math.max(50, Number(PAGE_SIZE) || 500);
     const concurrency = Math.max(1, Number(CONCURRENCY) || 5);
@@ -83,6 +85,98 @@ async function main() {
         },
     });
     console.log("✅ Conectado a SQL Server");
+
+    if (ecommercePlatform === "shopify") {
+        const { gateway } = createConfiguredEcommerceGateway();
+        let processed = 0;
+        let updated = 0;
+        let skippedNoBarcode = 0;
+        let errors = 0;
+        let page = 0;
+
+        console.log(`🚀 Arrancando forceFullSync Shopify: pageSize=${pageSize} concurrency=${concurrency} offsetInicial=${offset}`);
+
+        while (true) {
+            if (maxPages && page >= maxPages) break;
+
+            const reqPage = pool.request();
+            const inParamsPage: string[] = [];
+            allowedWarehouses.forEach((w, i) => {
+                const p = `w${i}`;
+                inParamsPage.push(`@${p}`);
+                reqPage.input(p, sql.VarChar(50), w);
+            });
+            reqPage.input("offset", sql.Int, offset);
+            reqPage.input("pageSize", sql.Int, pageSize);
+
+            const rsPage = await reqPage.query(`
+                WITH lines AS (
+                    SELECT DISTINCT
+                        CODARTICULO AS productId,
+                        LTRIM(RTRIM(TALLA)) AS talla,
+                        LTRIM(RTRIM(COLOR)) AS color,
+                        NULLIF(LTRIM(RTRIM(CODBARRAS2)), '') AS barcode
+                    FROM dbo.ARTICULOSLIN
+                    WHERE NULLIF(LTRIM(RTRIM(CODBARRAS2)), '') IS NOT NULL
+                ), paged AS (
+                    SELECT *, ROW_NUMBER() OVER (ORDER BY productId, talla, color, barcode) AS rn
+                    FROM lines
+                )
+                SELECT
+                    p.productId,
+                    p.talla,
+                    p.color,
+                    p.barcode,
+                    COALESCE(SUM(CASE WHEN s.STOCK > 0 THEN s.STOCK ELSE 0 END), 0) AS stockTotal
+                FROM paged p
+                LEFT JOIN dbo.STOCKS s
+                  ON s.CODARTICULO = p.productId
+                 AND s.TALLA = p.talla
+                 AND s.COLOR = p.color
+                 AND s.CODALMACEN IN (${inParamsPage.join(",")})
+                WHERE p.rn > @offset
+                  AND p.rn <= (@offset + @pageSize)
+                GROUP BY p.productId, p.talla, p.color, p.barcode, p.rn
+                ORDER BY p.rn
+            `);
+
+            const rows = asArray(rsPage.recordset).filter(Boolean);
+            if (!rows.length) break;
+
+            await runWithConcurrency(rows, concurrency, async (row: any) => {
+                const productId = Number(row.productId);
+                const talla = String(row.talla ?? "").trim();
+                const color = String(row.color ?? "").trim();
+                const barcode = String(row.barcode ?? "").trim();
+                const quantity = Math.max(0, Math.trunc(Number(row.stockTotal ?? 0)));
+
+                processed++;
+
+                if (!Number.isFinite(productId) || !barcode) {
+                    skippedNoBarcode++;
+                    return;
+                }
+
+                try {
+                    const ok = await gateway.syncStockByBarcode({ productId, talla, color, barcode, quantity });
+                    if (ok) updated++;
+                    else skippedNoBarcode++;
+                } catch (error) {
+                    errors++;
+                    console.error("❌ Error actualizando Shopify", { productId, talla, color, barcode, quantity, error });
+                }
+            });
+
+            page++;
+            offset += pageSize;
+            console.log("📊 Progreso Shopify", { page, offset, processed, updated, skippedNoBarcode, errors });
+            await new Promise(r => setTimeout(r, 50));
+        }
+
+        console.log("🏁 FIN forceFullSync Shopify", { processed, updated, skippedNoBarcode, errors });
+        await pool.close();
+        return;
+    }
 
     // 2) PrestaShop API
     const ecommerce = new EcommerceConnector("prestashop", PRESTASHOP_BASE_URL, PRESTASHOP_API_KEY, PRESTASHOP_SHOP_PASSWORD);
