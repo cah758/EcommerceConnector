@@ -3,8 +3,11 @@ import sql from "mssql";
 import { StockRepository } from "../Repositories/SqlServer/StockRepository";
 import { FeatureValueCombinationStockSyncService } from "../Services/Stock/FeatureValueCombinationStockSyncService";
 import { StockSyncService, type StockKey } from "../Services/Stock/StocksSyncService";
-import { getAllowedWarehouseCodes, getSqlServerConfig } from "../Config/StructuredConfig";
 import { createConfiguredEcommerceGateway } from "./ecommerceGatewayFactory";
+
+function parseCsvList(value: string | undefined): string[] {
+    return (value ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+}
 
 function readArg(name: string): string | undefined {
     const prefix = `--${name}=`;
@@ -48,7 +51,17 @@ async function findProductStockKeys(pool: sql.ConnectionPool, productId: number)
 
 async function main() {
     const {
+        SQL_HOST = "192.168.0.19",
+        SQL_PORT = "1433",
+        SQL_DB = "TIENDASDROP_2022",
+        SQL_USER = "tiendas",
+        SQL_PASSWORD = "",
+        SQL_ENCRYPT = "false",
+        SQL_TRUST_CERT = "true",
+
+        ALLOWED_WAREHOUSES = "",
         STOCK_TABLE = "dbo.STOCKS",
+
         CONCURRENCY = "3",
         TALLA_GROUP_NAME = "Talla",
         COLOR_GROUP_NAME = "Color",
@@ -56,11 +69,22 @@ async function main() {
 
     const productId = readNumberArg("product-id", "PRODUCT_ID");
     const dryRun = readBooleanArg("dry-run", "DRY_RUN");
-    const allowedWarehouses = getAllowedWarehouseCodes();
+    const allowedWarehouses = parseCsvList(ALLOWED_WAREHOUSES);
 
-    if (!allowedWarehouses.length) throw new Error("No hay almacenes activos en config.warehouses ni ALLOWED_WAREHOUSES");
+    if (!SQL_PASSWORD) throw new Error("Falta SQL_PASSWORD en .env");
+    if (!allowedWarehouses.length) throw new Error("ALLOWED_WAREHOUSES está vacío");
 
-    const pool = await sql.connect(getSqlServerConfig());
+    const pool = await sql.connect({
+        server: SQL_HOST,
+        port: Number(SQL_PORT),
+        user: SQL_USER,
+        password: SQL_PASSWORD,
+        database: SQL_DB,
+        options: {
+            encrypt: String(SQL_ENCRYPT).toLowerCase() === "true",
+            trustServerCertificate: String(SQL_TRUST_CERT).toLowerCase() === "true",
+        },
+    });
 
     try {
         console.log("✅ Conectado a SQL Server");

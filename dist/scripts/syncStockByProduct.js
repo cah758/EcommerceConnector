@@ -41,8 +41,10 @@ const mssql_1 = __importDefault(require("mssql"));
 const StockRepository_1 = require("../Repositories/SqlServer/StockRepository");
 const FeatureValueCombinationStockSyncService_1 = require("../Services/Stock/FeatureValueCombinationStockSyncService");
 const StocksSyncService_1 = require("../Services/Stock/StocksSyncService");
-const StructuredConfig_1 = require("../Config/StructuredConfig");
 const ecommerceGatewayFactory_1 = require("./ecommerceGatewayFactory");
+function parseCsvList(value) {
+    return (value ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+}
 function readArg(name) {
     const prefix = `--${name}=`;
     const found = process.argv.find((arg) => arg.startsWith(prefix));
@@ -80,13 +82,25 @@ async function findProductStockKeys(pool, productId) {
         .filter((key) => Number.isFinite(key.productId) && key.talla && key.color);
 }
 async function main() {
-    const { STOCK_TABLE = "dbo.STOCKS", CONCURRENCY = "3", TALLA_GROUP_NAME = "Talla", COLOR_GROUP_NAME = "Color", } = process.env;
+    const { SQL_HOST = "192.168.0.19", SQL_PORT = "1433", SQL_DB = "TIENDASDROP_2022", SQL_USER = "tiendas", SQL_PASSWORD = "", SQL_ENCRYPT = "false", SQL_TRUST_CERT = "true", ALLOWED_WAREHOUSES = "", STOCK_TABLE = "dbo.STOCKS", CONCURRENCY = "3", TALLA_GROUP_NAME = "Talla", COLOR_GROUP_NAME = "Color", } = process.env;
     const productId = readNumberArg("product-id", "PRODUCT_ID");
     const dryRun = readBooleanArg("dry-run", "DRY_RUN");
-    const allowedWarehouses = (0, StructuredConfig_1.getAllowedWarehouseCodes)();
+    const allowedWarehouses = parseCsvList(ALLOWED_WAREHOUSES);
+    if (!SQL_PASSWORD)
+        throw new Error("Falta SQL_PASSWORD en .env");
     if (!allowedWarehouses.length)
-        throw new Error("No hay almacenes activos en config.warehouses ni ALLOWED_WAREHOUSES");
-    const pool = await mssql_1.default.connect((0, StructuredConfig_1.getSqlServerConfig)());
+        throw new Error("ALLOWED_WAREHOUSES está vacío");
+    const pool = await mssql_1.default.connect({
+        server: SQL_HOST,
+        port: Number(SQL_PORT),
+        user: SQL_USER,
+        password: SQL_PASSWORD,
+        database: SQL_DB,
+        options: {
+            encrypt: String(SQL_ENCRYPT).toLowerCase() === "true",
+            trustServerCertificate: String(SQL_TRUST_CERT).toLowerCase() === "true",
+        },
+    });
     try {
         console.log("✅ Conectado a SQL Server");
         const { platform, gateway, ecommerceApi } = (0, ecommerceGatewayFactory_1.createConfiguredEcommerceGateway)();

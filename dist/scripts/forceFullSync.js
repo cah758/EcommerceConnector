@@ -8,11 +8,13 @@ const mssql_1 = __importDefault(require("mssql"));
 const EcommerceConnector_1 = require("../EcommerceConnector");
 const PrestashopStockGateway_1 = require("../Ecommerce/Prestashop/Gateway/PrestashopStockGateway");
 const concurrency_1 = require("../Utils/concurrency");
-const StructuredConfig_1 = require("../Config/StructuredConfig");
 const ecommerceGatewayFactory_1 = require("./ecommerceGatewayFactory");
 const normalize = (s) => (s ?? "").trim();
 const keyOf = (productId, talla, color) => `${productId}|${normalize(talla)}|${normalize(color)}`;
 const barcodeKeyOf = (productId, barcode) => `${productId}|${normalize(barcode).replace(/\s+/g, "")}`;
+function parseCsvList(s) {
+    return (s ?? "").split(",").map(x => x.trim()).filter(Boolean);
+}
 function asArray(v) {
     if (!v)
         return [];
@@ -141,25 +143,39 @@ async function runShopifyFullSync(pool, gateway, options) {
     });
 }
 async function main() {
-    const { STOCK_TABLE = "dbo.STOCKS", 
+    const {
+    // SQL Server
+    SQL_HOST = "192.168.0.19", SQL_PORT = "1433", SQL_DB = "TIENDASDROP_2022", SQL_USER = "tiendas", SQL_PASSWORD = "hs25w37i", SQL_ENCRYPT = "false", SQL_TRUST_CERT = "true",
+    // PrestaShop
+    PRESTASHOP_BASE_URL = "https://thesouthwear.com/api", PRESTASHOP_API_KEY = "UW8W7WCXK6PAW2AEFSERLNU1KJKTBPG2", PRESTASHOP_SHOP_PASSWORD = "",
+    // almacenes permitidos
+    ALLOWED_WAREHOUSES = "A,A1,A2,A3,A4,A5,A6,A7,A8,A9", STOCK_TABLE = "dbo.STOCKS",
     // rendimiento
-    PAGE_SIZE = "500", CONCURRENCY = "5", 
+    PAGE_SIZE = "500", CONCURRENCY = "5",
     // reanudar / limitar
     FROM_OFFSET = "0", MAX_PAGES = "0", } = process.env;
-    const allowedWarehouses = (0, StructuredConfig_1.getAllowedWarehouseCodes)();
+    const allowedWarehouses = parseCsvList(ALLOWED_WAREHOUSES);
     const ecommercePlatform = (0, ecommerceGatewayFactory_1.readEcommercePlatform)();
-    const prestashopCredentials = (0, StructuredConfig_1.getPrestashopCredentials)();
     if (!allowedWarehouses.length)
-        throw new Error("No hay almacenes activos en config.warehouses ni ALLOWED_WAREHOUSES");
-    if (ecommercePlatform === "prestashop" && (!prestashopCredentials.baseUrl || !prestashopCredentials.apiKey)) {
-        throw new Error("Faltan credenciales PrestaShop en config.ecommerce o PRESTASHOP_BASE_URL/PRESTASHOP_API_KEY");
-    }
+        throw new Error("ALLOWED_WAREHOUSES vacío (ej: 1,2,3)");
+    if (ecommercePlatform === "prestashop" && (!PRESTASHOP_BASE_URL || !PRESTASHOP_API_KEY))
+        throw new Error("Faltan PRESTASHOP_BASE_URL o PRESTASHOP_API_KEY");
     const pageSize = Math.max(50, Number(PAGE_SIZE) || 500);
     const concurrency = Math.max(1, Number(CONCURRENCY) || 5);
     let offset = Math.max(0, Number(FROM_OFFSET) || 0);
     const maxPages = Number(MAX_PAGES) || 0;
     // 1) SQL connect
-    const pool = await mssql_1.default.connect((0, StructuredConfig_1.getSqlServerConfig)());
+    const pool = await mssql_1.default.connect({
+        server: SQL_HOST,
+        port: Number(SQL_PORT),
+        user: SQL_USER,
+        password: SQL_PASSWORD,
+        database: SQL_DB,
+        options: {
+            encrypt: String(SQL_ENCRYPT).toLowerCase() === "true",
+            trustServerCertificate: String(SQL_TRUST_CERT).toLowerCase() === "true",
+        },
+    });
     console.log("✅ Conectado a SQL Server");
     if (ecommercePlatform === "shopify") {
         const { gateway } = (0, ecommerceGatewayFactory_1.createConfiguredEcommerceGateway)();
@@ -175,7 +191,7 @@ async function main() {
         return;
     }
     // 2) PrestaShop API
-    const ecommerce = new EcommerceConnector_1.EcommerceConnector("prestashop", prestashopCredentials.baseUrl, prestashopCredentials.apiKey, prestashopCredentials.shopPassword);
+    const ecommerce = new EcommerceConnector_1.EcommerceConnector("prestashop", PRESTASHOP_BASE_URL, PRESTASHOP_API_KEY, PRESTASHOP_SHOP_PASSWORD);
     const prestashop = ecommerce.getEcommerceApi();
     // 3) Gateway
     const gateway = new PrestashopStockGateway_1.PrestashopStockGateway(prestashop.combinations, prestashop.stocks, prestashop.productOptions, prestashop.productValues);

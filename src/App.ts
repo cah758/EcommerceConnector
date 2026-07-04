@@ -5,7 +5,6 @@ import { Kafka, logLevel } from "kafkajs";
 
 import { EcommerceConnector } from "./EcommerceConnector";
 
-import { getAllowedWarehouseCodes, getEcommercePlatform, getKafkaConfig, getPrestashopCredentials, getShopifyCredentials, getSqlServerConfig } from "./Config/StructuredConfig";
 import { PrestashopStockGateway} from "./Ecommerce/Prestashop/Gateway/PrestashopStockGateway";
 import type { EcommerceStockGateway } from "./Ecommerce/Base/StockGateway";
 import { StockRepository } from "./Repositories/SqlServer/StockRepository";
@@ -34,20 +33,62 @@ function pickService(prestashop: any, candidates: string[]) {
 // Main
 // ----------------------------
 async function main() {
-    const { STOCK_DEBOUNCE_MS = "400" } = process.env;
-    const kafkaConfig = getKafkaConfig();
-    const brokers = kafkaConfig.brokers;
-    const topics = kafkaConfig.topics;
-    const allowedWarehouses = getAllowedWarehouseCodes();
-    const ecommercePlatform = getEcommercePlatform();
-    const prestashopCredentials = getPrestashopCredentials();
-    const shopifyCredentials = getShopifyCredentials();
+    const {
+        // Kafka
+	KAFKA_BROKERS="192.168.5.198:29092",
+	KAFKA_CLIENT_ID="marketplace",
+	KAFKA_GROUP_ID="marketplace-grupodrop-es",
+	KAFKA_TOPICS="sincronizacion-conector-hermanos-pena.TIENDASDROP_2022.dbo.STOCKS",
 
-    if (ecommercePlatform === "prestashop" && (!prestashopCredentials.baseUrl || !prestashopCredentials.apiKey)) {
-        throw new Error("Faltan credenciales PrestaShop en config.ecommerce o .env");
+
+
+        // SQL Server
+        SQL_HOST = "192.168.10.229",
+        SQL_PORT = "1433",
+        SQL_DB = "TIENDASDROP",
+        SQL_USER = "dbzTiendasDrop",
+        SQL_PASSWORD = "vago cemento abogado lingote poseer cama utopía tajo anillo opción dama galería",
+        SQL_ENCRYPT = "false",
+        SQL_TRUST_CERT = "true",
+
+        // Ecommerce destino: prestashop | shopify
+        ECOMMERCE_PLATFORM = "prestashop",
+
+        // PrestaShop
+        PRESTASHOP_BASE_URL = "https://thesouthwear.com/api",
+        PRESTASHOP_API_KEY = "UW8W7WCXK6PAW2AEFSERLNU1KJKTBPG2",
+        PRESTASHOP_SHOP_PASSWORD = "",
+
+        // Shopify
+        SHOPIFY_SHOP_DOMAIN = "",
+        SHOPIFY_BASE_URL = "",
+        SHOPIFY_ACCESS_TOKEN = "",
+        SHOPIFY_LOCATION_ID = "",
+
+        // Almacenes permitidos
+        ALLOWED_WAREHOUSES = "A,A1,A2,A3,A4,A5,A6,A7,A8,A9",
+
+        // Debounce
+        STOCK_DEBOUNCE_MS = "400",
+    } = process.env;
+
+    const brokers = KAFKA_BROKERS.split(",").map((s) => s.trim()).filter(Boolean);
+    const topics = KAFKA_TOPICS.split(",").map((s) => s.trim()).filter(Boolean);
+
+    const allowedWarehouses = ALLOWED_WAREHOUSES.split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+
+    const ecommercePlatform = ECOMMERCE_PLATFORM.toLowerCase().trim();
+
+    if (ecommercePlatform === "prestashop" && (!PRESTASHOP_BASE_URL || !PRESTASHOP_API_KEY)) {
+        throw new Error("Faltan PRESTASHOP_BASE_URL o PRESTASHOP_API_KEY en .env");
     }
-    if (ecommercePlatform === "shopify" && (!shopifyCredentials.shopDomainOrBaseUrl || !shopifyCredentials.accessToken || !shopifyCredentials.locationId)) {
-        throw new Error("Faltan credenciales Shopify en config.ecommerce/warehouses o .env");
+    if (ecommercePlatform === "shopify" && (!(SHOPIFY_SHOP_DOMAIN || SHOPIFY_BASE_URL) || !SHOPIFY_ACCESS_TOKEN || !SHOPIFY_LOCATION_ID)) {
+        throw new Error("Faltan SHOPIFY_SHOP_DOMAIN/SHOPIFY_BASE_URL, SHOPIFY_ACCESS_TOKEN o SHOPIFY_LOCATION_ID en .env");
+    }
+    if (!SQL_PASSWORD) {
+        throw new Error("Falta SQL_PASSWORD en .env");
     }
     if (!allowedWarehouses.length) {
         console.warn("⚠️ ALLOWED_WAREHOUSES está vacío: el stock calculado será 0 siempre.");
@@ -56,7 +97,18 @@ async function main() {
     // ============================
     // 1) Conexión SQL Server
     // ============================
-    const pool = await sql.connect(getSqlServerConfig());
+    const pool = await sql.connect({
+        user: SQL_USER,
+        password: SQL_PASSWORD,
+        server: SQL_HOST,
+        port: Number(SQL_PORT),
+        database: SQL_DB,
+        options: {
+            encrypt: SQL_ENCRYPT === "true",
+            trustServerCertificate: SQL_TRUST_CERT === "true",
+        },
+        pool: { max: 10, min: 0, idleTimeoutMillis: 30000 },
+    });
 
     console.log("✅ Conectado a SQL Server");
 
@@ -66,12 +118,7 @@ async function main() {
     let stockGateway: EcommerceStockGateway;
 
     if (ecommercePlatform === "prestashop") {
-        const ecommerce = new EcommerceConnector(
-            "prestashop",
-            prestashopCredentials.baseUrl,
-            prestashopCredentials.apiKey,
-            prestashopCredentials.shopPassword
-        );
+        const ecommerce = new EcommerceConnector("prestashop", PRESTASHOP_BASE_URL, PRESTASHOP_API_KEY, PRESTASHOP_SHOP_PASSWORD);
         const prestashop = ecommerce.getEcommerceApi();
 
         // Resolver servicios por nombres (tolerante)
@@ -119,14 +166,14 @@ async function main() {
     } else if (ecommercePlatform === "shopify") {
         const ecommerce = new EcommerceConnector(
             "shopify",
-            shopifyCredentials.shopDomainOrBaseUrl,
-            shopifyCredentials.accessToken,
-            shopifyCredentials.locationId
+            SHOPIFY_BASE_URL || SHOPIFY_SHOP_DOMAIN,
+            SHOPIFY_ACCESS_TOKEN,
+            SHOPIFY_LOCATION_ID
         );
         const shopify = ecommerce.getEcommerceApi() as any;
         stockGateway = shopify.stockGateway;
     } else {
-        throw new Error(`ECOMMERCE_PLATFORM no soportado: ${ecommercePlatform}`);
+        throw new Error(`ECOMMERCE_PLATFORM no soportado: ${ECOMMERCE_PLATFORM}`);
     }
 
     console.log("✅ Ecommerce destino configurado:", stockGateway.platformName);
@@ -146,20 +193,12 @@ async function main() {
     // 4) Kafka Consumer
     // ============================
     const kafka = new Kafka({
-        clientId: kafkaConfig.clientId,
+        clientId: KAFKA_CLIENT_ID,
         brokers,
-        ssl: kafkaConfig.ssl,
-        sasl: kafkaConfig.username && kafkaConfig.password
-            ? {
-                mechanism: (kafkaConfig.saslMechanism ?? "plain") as any,
-                username: kafkaConfig.username,
-                password: kafkaConfig.password,
-            }
-            : undefined,
         logLevel: logLevel.INFO,
     });
 
-    const consumer = kafka.consumer({ groupId: kafkaConfig.groupId });
+    const consumer = kafka.consumer({ groupId: KAFKA_GROUP_ID });
     await consumer.connect();
 
     for (const topic of topics) {

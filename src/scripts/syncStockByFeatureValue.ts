@@ -3,8 +3,14 @@ import sql from "mssql";
 import { EcommerceConnector } from "../EcommerceConnector";
 import { StockRepository } from "../Repositories/SqlServer/StockRepository";
 import { FeatureValueCombinationStockSyncService } from "../Services/Stock/FeatureValueCombinationStockSyncService";
-import { getAllowedWarehouseCodes, getPrestashopCredentials, getSqlServerConfig } from "../Config/StructuredConfig";
 import { createConfiguredEcommerceGateway } from "./ecommerceGatewayFactory";
+
+function parseCsvList(value: string | undefined): string[] {
+    return (value ?? "")
+        .split(",")
+        .map((x) => x.trim())
+        .filter(Boolean);
+}
 
 function readArg(name: string): string | undefined {
     const prefix = `--${name}=`;
@@ -60,6 +66,19 @@ function readBooleanArg(
 
 async function main() {
     const {
+        SQL_HOST = "192.168.0.19",
+        SQL_PORT = "1433",
+        SQL_DB = "TIENDASDROP_2022",
+        SQL_USER = "tiendas",
+        SQL_PASSWORD = "",
+        SQL_ENCRYPT = "false",
+        SQL_TRUST_CERT = "true",
+
+        PRESTASHOP_BASE_URL = "",
+        PRESTASHOP_API_KEY = "",
+        PRESTASHOP_SHOP_PASSWORD = "",
+
+        ALLOWED_WAREHOUSES = "",
         STOCK_TABLE = "dbo.STOCKS",
 
         PAGE_SIZE = "250",
@@ -84,11 +103,20 @@ async function main() {
 
     const dryRun = readBooleanArg("dry-run", "DRY_RUN");
 
-    const allowedWarehouses = getAllowedWarehouseCodes();
-    const prestashopCredentials = getPrestashopCredentials();
+    const allowedWarehouses = parseCsvList(ALLOWED_WAREHOUSES);
+
+    if (!SQL_PASSWORD) {
+        throw new Error("Falta SQL_PASSWORD en .env");
+    }
+
+    if (!PRESTASHOP_BASE_URL || !PRESTASHOP_API_KEY) {
+        throw new Error(
+            "Faltan PRESTASHOP_BASE_URL o PRESTASHOP_API_KEY en .env"
+        );
+    }
 
     if (!allowedWarehouses.length) {
-        throw new Error("No hay almacenes activos en config.warehouses ni ALLOWED_WAREHOUSES");
+        throw new Error("ALLOWED_WAREHOUSES está vacío");
     }
 
     console.log("🧾 Parámetros recibidos", {
@@ -102,7 +130,18 @@ async function main() {
         maxPages: Number(MAX_PAGES) || 0,
     });
 
-    const pool = await sql.connect(getSqlServerConfig());
+    const pool = await sql.connect({
+        server: SQL_HOST,
+        port: Number(SQL_PORT),
+        user: SQL_USER,
+        password: SQL_PASSWORD,
+        database: SQL_DB,
+        options: {
+            encrypt: String(SQL_ENCRYPT).toLowerCase() === "true",
+            trustServerCertificate:
+                String(SQL_TRUST_CERT).toLowerCase() === "true",
+        },
+    });
 
     try {
         console.log("✅ Conectado a SQL Server");
@@ -116,9 +155,9 @@ async function main() {
             ? ecommerceApi
             : new EcommerceConnector(
                 "prestashop",
-                prestashopCredentials.baseUrl,
-                prestashopCredentials.apiKey,
-                prestashopCredentials.shopPassword
+                PRESTASHOP_BASE_URL,
+                PRESTASHOP_API_KEY,
+                PRESTASHOP_SHOP_PASSWORD
             ).getEcommerceApi();
 
         console.log("✅ Ecommerce destino configurado:", gateway.platformName);

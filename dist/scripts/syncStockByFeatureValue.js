@@ -8,8 +8,13 @@ const mssql_1 = __importDefault(require("mssql"));
 const EcommerceConnector_1 = require("../EcommerceConnector");
 const StockRepository_1 = require("../Repositories/SqlServer/StockRepository");
 const FeatureValueCombinationStockSyncService_1 = require("../Services/Stock/FeatureValueCombinationStockSyncService");
-const StructuredConfig_1 = require("../Config/StructuredConfig");
 const ecommerceGatewayFactory_1 = require("./ecommerceGatewayFactory");
+function parseCsvList(value) {
+    return (value ?? "")
+        .split(",")
+        .map((x) => x.trim())
+        .filter(Boolean);
+}
 function readArg(name) {
     const prefix = `--${name}=`;
     const found = process.argv.find((arg) => arg.startsWith(prefix));
@@ -39,15 +44,20 @@ function readBooleanArg(argName, envName, fallback = "false") {
     return ["1", "true", "yes", "si", "sí"].includes(String(raw).toLowerCase());
 }
 async function main() {
-    const { STOCK_TABLE = "dbo.STOCKS", PAGE_SIZE = "250", CONCURRENCY = "3", FROM_OFFSET = "0", MAX_PAGES = "0", TALLA_GROUP_NAME = "Talla", COLOR_GROUP_NAME = "Color", } = process.env;
+    const { SQL_HOST = "192.168.0.19", SQL_PORT = "1433", SQL_DB = "TIENDASDROP_2022", SQL_USER = "tiendas", SQL_PASSWORD = "", SQL_ENCRYPT = "false", SQL_TRUST_CERT = "true", PRESTASHOP_BASE_URL = "", PRESTASHOP_API_KEY = "", PRESTASHOP_SHOP_PASSWORD = "", ALLOWED_WAREHOUSES = "", STOCK_TABLE = "dbo.STOCKS", PAGE_SIZE = "250", CONCURRENCY = "3", FROM_OFFSET = "0", MAX_PAGES = "0", TALLA_GROUP_NAME = "Talla", COLOR_GROUP_NAME = "Color", } = process.env;
     const featureId = readNumberArg("feature-id", "FEATURE_ID");
     const featureValueId = readNumberArg("feature-value-id", "FEATURE_VALUE_ID");
     const manufacturerId = readOptionalNumberArg("manufacturer-id", "MANUFACTURER_ID");
     const dryRun = readBooleanArg("dry-run", "DRY_RUN");
-    const allowedWarehouses = (0, StructuredConfig_1.getAllowedWarehouseCodes)();
-    const prestashopCredentials = (0, StructuredConfig_1.getPrestashopCredentials)();
+    const allowedWarehouses = parseCsvList(ALLOWED_WAREHOUSES);
+    if (!SQL_PASSWORD) {
+        throw new Error("Falta SQL_PASSWORD en .env");
+    }
+    if (!PRESTASHOP_BASE_URL || !PRESTASHOP_API_KEY) {
+        throw new Error("Faltan PRESTASHOP_BASE_URL o PRESTASHOP_API_KEY en .env");
+    }
     if (!allowedWarehouses.length) {
-        throw new Error("No hay almacenes activos en config.warehouses ni ALLOWED_WAREHOUSES");
+        throw new Error("ALLOWED_WAREHOUSES está vacío");
     }
     console.log("🧾 Parámetros recibidos", {
         featureId,
@@ -59,7 +69,17 @@ async function main() {
         fromOffset: Number(FROM_OFFSET) || 0,
         maxPages: Number(MAX_PAGES) || 0,
     });
-    const pool = await mssql_1.default.connect((0, StructuredConfig_1.getSqlServerConfig)());
+    const pool = await mssql_1.default.connect({
+        server: SQL_HOST,
+        port: Number(SQL_PORT),
+        user: SQL_USER,
+        password: SQL_PASSWORD,
+        database: SQL_DB,
+        options: {
+            encrypt: String(SQL_ENCRYPT).toLowerCase() === "true",
+            trustServerCertificate: String(SQL_TRUST_CERT).toLowerCase() === "true",
+        },
+    });
     try {
         console.log("✅ Conectado a SQL Server");
         const { platform, gateway, ecommerceApi } = (0, ecommerceGatewayFactory_1.createConfiguredEcommerceGateway)();
@@ -68,7 +88,7 @@ async function main() {
         // escribe en Shopify por SKU/EAN13.
         const prestashop = platform === "prestashop"
             ? ecommerceApi
-            : new EcommerceConnector_1.EcommerceConnector("prestashop", prestashopCredentials.baseUrl, prestashopCredentials.apiKey, prestashopCredentials.shopPassword).getEcommerceApi();
+            : new EcommerceConnector_1.EcommerceConnector("prestashop", PRESTASHOP_BASE_URL, PRESTASHOP_API_KEY, PRESTASHOP_SHOP_PASSWORD).getEcommerceApi();
         console.log("✅ Ecommerce destino configurado:", gateway.platformName);
         const stockRepository = new StockRepository_1.StockRepository(pool, STOCK_TABLE);
         const syncService = new FeatureValueCombinationStockSyncService_1.FeatureValueCombinationStockSyncService(prestashop.products, prestashop.combinations, prestashop.productOptions, prestashop.productValues, stockRepository, gateway, allowedWarehouses);
