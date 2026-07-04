@@ -1,35 +1,31 @@
-import {EcommerceConnector} from "./EcommerceConnector";
-import {EProduct} from "./Models/EProduct";
-import * as console from "node:console";
+import "dotenv/config";
+import { EcommerceConnector } from "./EcommerceConnector";
+import { EProduct } from "./Models/EProduct";
+import { getPrestashopCredentials } from "./Config/StructuredConfig";
 
-// Configuración de prueba
-const baseURL = 'https://thesouthwear.com/api';
-const apiKey = 'UW8W7WCXK6PAW2AEFSERLNU1KJKTBPG2';
+const { baseUrl, apiKey, shopPassword } = getPrestashopCredentials();
 
-const ecommerce = new EcommerceConnector("prestashop", baseURL,apiKey, "");
+if (!baseUrl || !apiKey) {
+    throw new Error("Configura PrestaShop mediante ECOMMERCE_STRUCTURED_CONFIG o PRESTASHOP_BASE_URL/PRESTASHOP_API_KEY antes de ejecutar esta prueba.");
+}
 
+const ecommerce = new EcommerceConnector("prestashop", baseUrl, apiKey, shopPassword);
 const prestashop = ecommerce.getEcommerceApi();
-const filters = {
-    ean13: '999999999',
-    supplier_reference: 'REF12345',
-};
 
 async function run() {
-// 1. Crear un nuevo producto
-   // log('Creando un nuevo producto...');
     const newProduct: EProduct = {
         id: 999,
         name: [
-            { language: { id: 1, value: 'Otro Producto de prueba por API' } }
+            { language: { id: 1, value: "Otro Producto de prueba por API" } }
         ],
-        reference: 'otra prueba',
-        price: '49.99',
-        id_category_default: '1',
-        id_tax_rules_group: '1',
-        state: '1',
-        active: '1',
+        reference: "otra prueba",
+        price: "49.99",
+        id_category_default: "1",
+        id_tax_rules_group: "1",
+        state: "1",
+        active: "1",
         description: [
-            { language: { id: 1, value: 'Descripción del producto' } }
+            { language: { id: 1, value: "Descripción del producto" } }
         ],
         associations: {
             categories: [
@@ -39,7 +35,7 @@ async function run() {
     };
 
     await prestashop.products.create(newProduct);
-    console.log('Producto creado exitosamente.');
+    console.log("Producto creado exitosamente.");
 }
 
 run();

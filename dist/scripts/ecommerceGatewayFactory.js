@@ -4,32 +4,27 @@ exports.readEcommercePlatform = readEcommercePlatform;
 exports.createConfiguredEcommerceGateway = createConfiguredEcommerceGateway;
 const EcommerceConnector_1 = require("../EcommerceConnector");
 const PrestashopStockGateway_1 = require("../Ecommerce/Prestashop/Gateway/PrestashopStockGateway");
+const StructuredConfig_1 = require("../Config/StructuredConfig");
 function readEcommercePlatform() {
-    const platform = String(process.env.ECOMMERCE_PLATFORM ?? "prestashop")
-        .toLowerCase()
-        .trim();
-    if (platform !== "prestashop" && platform !== "shopify") {
-        throw new Error(`ECOMMERCE_PLATFORM no soportado: ${process.env.ECOMMERCE_PLATFORM}. Usa prestashop o shopify.`);
-    }
-    return platform;
+    return (0, StructuredConfig_1.getEcommercePlatform)();
 }
 function createConfiguredEcommerceGateway() {
     const platform = readEcommercePlatform();
     if (platform === "prestashop") {
-        const { PRESTASHOP_BASE_URL = "", PRESTASHOP_API_KEY = "", PRESTASHOP_SHOP_PASSWORD = "", } = process.env;
-        if (!PRESTASHOP_BASE_URL || !PRESTASHOP_API_KEY) {
-            throw new Error("Faltan PRESTASHOP_BASE_URL o PRESTASHOP_API_KEY en .env");
+        const { baseUrl, apiKey, shopPassword } = (0, StructuredConfig_1.getPrestashopCredentials)();
+        if (!baseUrl || !apiKey) {
+            throw new Error("Faltan credenciales PrestaShop: config.ecommerce.baseUrl/apiKey o PRESTASHOP_BASE_URL/PRESTASHOP_API_KEY");
         }
-        const ecommerce = new EcommerceConnector_1.EcommerceConnector("prestashop", PRESTASHOP_BASE_URL, PRESTASHOP_API_KEY, PRESTASHOP_SHOP_PASSWORD);
+        const ecommerce = new EcommerceConnector_1.EcommerceConnector("prestashop", baseUrl, apiKey, shopPassword);
         const prestashop = ecommerce.getEcommerceApi();
         const gateway = new PrestashopStockGateway_1.PrestashopStockGateway(prestashop.combinations, prestashop.stocks, prestashop.productOptions, prestashop.productValues);
         return { platform, gateway, ecommerceApi: prestashop };
     }
-    const { SHOPIFY_SHOP_DOMAIN = "", SHOPIFY_BASE_URL = "", SHOPIFY_ACCESS_TOKEN = "", SHOPIFY_LOCATION_ID = "", } = process.env;
-    if (!(SHOPIFY_SHOP_DOMAIN || SHOPIFY_BASE_URL) || !SHOPIFY_ACCESS_TOKEN || !SHOPIFY_LOCATION_ID) {
-        throw new Error("Faltan SHOPIFY_SHOP_DOMAIN/SHOPIFY_BASE_URL, SHOPIFY_ACCESS_TOKEN o SHOPIFY_LOCATION_ID en .env");
+    const { shopDomainOrBaseUrl, accessToken, locationId } = (0, StructuredConfig_1.getShopifyCredentials)();
+    if (!shopDomainOrBaseUrl || !accessToken || !locationId) {
+        throw new Error("Faltan credenciales Shopify: config.ecommerce.shopDomain/accessToken + locationId/warehouses[0].ecommerceLocationId");
     }
-    const ecommerce = new EcommerceConnector_1.EcommerceConnector("shopify", SHOPIFY_BASE_URL || SHOPIFY_SHOP_DOMAIN, SHOPIFY_ACCESS_TOKEN, SHOPIFY_LOCATION_ID);
+    const ecommerce = new EcommerceConnector_1.EcommerceConnector("shopify", shopDomainOrBaseUrl, accessToken, locationId);
     const shopify = ecommerce.getEcommerceApi();
     return { platform, gateway: shopify.stockGateway, ecommerceApi: shopify };
 }

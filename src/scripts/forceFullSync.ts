@@ -4,6 +4,7 @@ import { EcommerceConnector } from "../EcommerceConnector";
 import { PrestashopStockGateway } from "../Ecommerce/Prestashop/Gateway/PrestashopStockGateway";
 import { ShopifyStockGateway, type ShopifyStockVariant } from "../Ecommerce/Shopify/Gateway/ShopifyStockGateway";
 import { runWithConcurrency } from "../Utils/concurrency";
+import { getAllowedWarehouseCodes, getPrestashopCredentials, getSqlServerConfig } from "../Config/StructuredConfig";
 import { createConfiguredEcommerceGateway, readEcommercePlatform } from "./ecommerceGatewayFactory";
 
 const normalize = (s: string) => (s ?? "").trim();
@@ -13,10 +14,6 @@ const keyOf = (productId: number, talla: string, color: string) =>
 
 const barcodeKeyOf = (productId: number, barcode: string) =>
     `${productId}|${normalize(barcode).replace(/\s+/g, "")}`;
-
-function parseCsvList(s: string | undefined): string[] {
-    return (s ?? "").split(",").map(x => x.trim()).filter(Boolean);
-}
 
 function asArray<T>(v: T | T[] | null | undefined): T[] {
     if (!v) return [];
@@ -179,22 +176,6 @@ async function runShopifyFullSync(
 
 async function main() {
     const {
-        // SQL Server
-        SQL_HOST = "192.168.0.19",
-        SQL_PORT = "1433",
-        SQL_DB = "TIENDASDROP_2022",
-        SQL_USER = "tiendas",
-        SQL_PASSWORD = "hs25w37i",
-        SQL_ENCRYPT = "false",
-        SQL_TRUST_CERT = "true",
-
-        // PrestaShop
-        PRESTASHOP_BASE_URL = "https://thesouthwear.com/api",
-        PRESTASHOP_API_KEY = "UW8W7WCXK6PAW2AEFSERLNU1KJKTBPG2",
-        PRESTASHOP_SHOP_PASSWORD = "",
-
-        // almacenes permitidos
-        ALLOWED_WAREHOUSES = "A,A1,A2,A3,A4,A5,A6,A7,A8,A9",
         STOCK_TABLE = "dbo.STOCKS",
 
         // rendimiento
@@ -206,10 +187,13 @@ async function main() {
         MAX_PAGES = "0",
     } = process.env;
 
-    const allowedWarehouses = parseCsvList(ALLOWED_WAREHOUSES);
+    const allowedWarehouses = getAllowedWarehouseCodes();
     const ecommercePlatform = readEcommercePlatform();
-    if (!allowedWarehouses.length) throw new Error("ALLOWED_WAREHOUSES vacío (ej: 1,2,3)");
-    if (ecommercePlatform === "prestashop" && (!PRESTASHOP_BASE_URL || !PRESTASHOP_API_KEY)) throw new Error("Faltan PRESTASHOP_BASE_URL o PRESTASHOP_API_KEY");
+    const prestashopCredentials = getPrestashopCredentials();
+    if (!allowedWarehouses.length) throw new Error("No hay almacenes activos en config.warehouses ni ALLOWED_WAREHOUSES");
+    if (ecommercePlatform === "prestashop" && (!prestashopCredentials.baseUrl || !prestashopCredentials.apiKey)) {
+        throw new Error("Faltan credenciales PrestaShop en config.ecommerce o PRESTASHOP_BASE_URL/PRESTASHOP_API_KEY");
+    }
 
     const pageSize = Math.max(50, Number(PAGE_SIZE) || 500);
     const concurrency = Math.max(1, Number(CONCURRENCY) || 5);
@@ -217,17 +201,7 @@ async function main() {
     const maxPages = Number(MAX_PAGES) || 0;
 
     // 1) SQL connect
-    const pool = await sql.connect({
-        server: SQL_HOST,
-        port: Number(SQL_PORT),
-        user: SQL_USER,
-        password: SQL_PASSWORD,
-        database: SQL_DB,
-        options: {
-            encrypt: String(SQL_ENCRYPT).toLowerCase() === "true",
-            trustServerCertificate: String(SQL_TRUST_CERT).toLowerCase() === "true",
-        },
-    });
+    const pool = await sql.connect(getSqlServerConfig());
     console.log("✅ Conectado a SQL Server");
 
     if (ecommercePlatform === "shopify") {
@@ -245,7 +219,12 @@ async function main() {
     }
 
     // 2) PrestaShop API
-    const ecommerce = new EcommerceConnector("prestashop", PRESTASHOP_BASE_URL, PRESTASHOP_API_KEY, PRESTASHOP_SHOP_PASSWORD);
+    const ecommerce = new EcommerceConnector(
+        "prestashop",
+        prestashopCredentials.baseUrl,
+        prestashopCredentials.apiKey,
+        prestashopCredentials.shopPassword
+    );
     const prestashop: any = ecommerce.getEcommerceApi();
 
     // 3) Gateway
