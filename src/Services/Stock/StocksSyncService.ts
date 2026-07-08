@@ -129,7 +129,7 @@ export class StockSyncService {
         const finalQty = Number.isFinite(qty) ? Math.max(0, Math.trunc(qty)) : 0;
 
         // 2) Resolver EAN13/CODBARRAS2 desde ARTICULOSLIN.
-        //    PrestaShop lo usa contra combination.ean13; Shopify contra variant.sku.
+        //    PrestaShop lo usa contra combination.ean13; Shopify contra variant.barcode.
         const barcode = await this.sqlRepo.findBarcodeForStockKey(key);
 
         // 3) Actualizar stock en el ecommerce seleccionado.

@@ -18,27 +18,27 @@ class ShopifyStockGateway {
             throw new Error("Falta SHOPIFY_LOCATION_ID");
     }
     async syncStockByBarcode(input) {
-        const sku = normalizeBarcode(input.barcode);
-        if (!sku) {
-            console.warn("⚠️ No se puede sincronizar Shopify sin CODBARRAS2/SKU", input);
+        const barcode = normalizeBarcode(input.barcode);
+        if (!barcode) {
+            console.warn("⚠️ No se puede sincronizar Shopify sin CODBARRAS2/barcode", input);
             return false;
         }
-        const variant = await this.findVariantBySku(sku, input.productId);
+        const variant = await this.findVariantByBarcode(barcode, input.productId);
         if (!variant?.inventoryItem?.id) {
-            console.warn("⚠️ No existe variante Shopify con SKU o no tiene inventoryItem", {
+            console.warn("⚠️ No existe variante Shopify con barcode o no tiene inventoryItem", {
                 productId: input.productId,
                 talla: input.talla,
                 color: input.color,
-                sku,
+                barcode,
             });
             return false;
         }
-        await this.setInventoryQuantity(variant.inventoryItem.id, input.quantity, sku);
+        await this.setInventoryQuantity(variant.inventoryItem.id, input.quantity, barcode);
         console.log("✅ Stock actualizado en Shopify", {
             productId: input.productId,
             talla: input.talla,
             color: input.color,
-            sku,
+            barcode,
             variantId: variant.id,
             inventoryItemId: variant.inventoryItem.id,
             locationId: this.locationId,
@@ -53,6 +53,7 @@ class ShopifyStockGateway {
                     nodes {
                         id
                         sku
+                        barcode
                         displayName
                         product { legacyResourceId title }
                         inventoryItem { id }
@@ -71,9 +72,9 @@ class ShopifyStockGateway {
         };
     }
     async syncStockForVariant(variant, quantity) {
-        const sku = normalizeBarcode(variant.sku);
-        if (!sku) {
-            console.warn("⚠️ Variante Shopify omitida sin SKU", {
+        const barcode = normalizeBarcode(variant.barcode);
+        if (!barcode) {
+            console.warn("⚠️ Variante Shopify omitida sin barcode", {
                 variantId: variant.id,
                 displayName: variant.displayName,
             });
@@ -82,14 +83,14 @@ class ShopifyStockGateway {
         if (!variant.inventoryItem?.id) {
             console.warn("⚠️ Variante Shopify sin inventoryItem", {
                 variantId: variant.id,
-                sku,
+                barcode,
                 displayName: variant.displayName,
             });
             return false;
         }
-        await this.setInventoryQuantity(variant.inventoryItem.id, quantity, sku);
+        await this.setInventoryQuantity(variant.inventoryItem.id, quantity, barcode);
         console.log("✅ Stock actualizado en Shopify", {
-            sku,
+            barcode,
             variantId: variant.id,
             inventoryItemId: variant.inventoryItem.id,
             productId: variant.product?.legacyResourceId,
@@ -98,17 +99,18 @@ class ShopifyStockGateway {
         });
         return true;
     }
-    async findVariantBySku(sku, productId) {
-        const normalizedSku = normalizeBarcode(sku);
-        const cacheKey = `${productId ?? "*"}|${normalizedSku}`;
+    async findVariantByBarcode(barcode, productId) {
+        const normalizedBarcode = normalizeBarcode(barcode);
+        const cacheKey = `${productId ?? "*"}|${normalizedBarcode}`;
         if (this.variantCache.has(cacheKey))
             return this.variantCache.get(cacheKey);
         const query = `
-            query VariantBySku($query: String!) {
+            query VariantByBarcode($query: String!) {
                 productVariants(first: 10, query: $query) {
                     nodes {
                         id
                         sku
+                        barcode
                         displayName
                         product { legacyResourceId title }
                         inventoryItem { id }
@@ -117,9 +119,9 @@ class ShopifyStockGateway {
             }
         `;
         const data = await this.api.graphql(query, {
-            query: `sku:${this.escapeSearchValue(normalizedSku)}`,
+            query: `barcode:${this.escapeSearchValue(normalizedBarcode)}`,
         });
-        const exactMatches = (data.productVariants.nodes ?? []).filter((variant) => normalizeBarcode(variant.sku) === normalizedSku);
+        const exactMatches = (data.productVariants.nodes ?? []).filter((variant) => normalizeBarcode(variant.barcode) === normalizedBarcode);
         const productScoped = productId
             ? exactMatches.filter((variant) => Number(variant.product?.legacyResourceId) === Number(productId))
             : exactMatches;
@@ -129,15 +131,16 @@ class ShopifyStockGateway {
             return matches[0];
         }
         if (matches.length === 0) {
-            console.warn("⚠️ No se encontró variante Shopify por SKU", { productId, sku: normalizedSku });
+            console.warn("⚠️ No se encontró variante Shopify por barcode", { productId, barcode: normalizedBarcode });
         }
         else {
-            console.warn("⚠️ SKU ambiguo en Shopify: varias variantes coinciden", {
+            console.warn("⚠️ Barcode ambiguo en Shopify: varias variantes coinciden", {
                 productId,
-                sku: normalizedSku,
+                barcode: normalizedBarcode,
                 matches: matches.map((variant) => ({
                     id: variant.id,
                     sku: variant.sku,
+                    barcode: variant.barcode,
                     productId: variant.product?.legacyResourceId,
                     displayName: variant.displayName,
                 })),
@@ -146,7 +149,7 @@ class ShopifyStockGateway {
         this.variantCache.set(cacheKey, null);
         return null;
     }
-    async setInventoryQuantity(inventoryItemId, quantity, sku) {
+    async setInventoryQuantity(inventoryItemId, quantity, barcode) {
         const mutation = `
             mutation SetInventory($input: InventorySetQuantitiesInput!) {
                 inventorySetQuantities(input: $input) {
@@ -178,9 +181,9 @@ class ShopifyStockGateway {
             const retryErrors = retry.inventorySetQuantities.userErrors ?? [];
             if (!retryErrors.length)
                 return;
-            throw new Error(`Shopify inventorySetQuantities userErrors tras activar SKU ${sku}: ${JSON.stringify(retryErrors)}`);
+            throw new Error(`Shopify inventorySetQuantities userErrors tras activar barcode ${barcode}: ${JSON.stringify(retryErrors)}`);
         }
-        throw new Error(`Shopify inventorySetQuantities userErrors para SKU ${sku}: ${JSON.stringify(errors)}`);
+        throw new Error(`Shopify inventorySetQuantities userErrors para barcode ${barcode}: ${JSON.stringify(errors)}`);
     }
     async activateInventoryAtLocation(inventoryItemId) {
         const mutation = `

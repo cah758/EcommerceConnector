@@ -3,7 +3,7 @@
  *
  * La clave estable de sincronización es ERP ARTICULOSLIN.CODBARRAS2.
  * - PrestaShop: se compara contra combination.ean13.
- * - Shopify: se compara contra variant.sku.
+ * - Shopify: se compara contra variant.barcode.
  */
 export interface EcommerceStockGateway {
     readonly platformName: string;

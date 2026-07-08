@@ -44,21 +44,21 @@ type ShopifyFullSyncOptions = {
     stockTable: string;
 };
 
-const normalizeSku = (s: string | null | undefined) => String(s ?? "").trim().replace(/\s+/g, "");
+const normalizeBarcode = (s: string | null | undefined) => String(s ?? "").trim().replace(/\s+/g, "");
 
-async function sumStockBySku(
+async function sumStockByBarcode(
     pool: sql.ConnectionPool,
     stockTable: string,
-    sku: string,
+    barcode: string,
     allowedWarehouses: Array<string | number>
 ): Promise<number> {
     if (!allowedWarehouses.length) return 0;
 
-    const normalizedSku = normalizeSku(sku);
-    if (!normalizedSku) return 0;
+    const normalizedBarcode = normalizeBarcode(barcode);
+    if (!normalizedBarcode) return 0;
 
     const request = pool.request();
-    request.input("sku", sql.VarChar(50), normalizedSku);
+    request.input("barcode", sql.VarChar(50), normalizedBarcode);
 
     const warehouseParams: string[] = [];
     allowedWarehouses.forEach((warehouse, index) => {
@@ -78,7 +78,7 @@ async function sumStockBySku(
               WHERE al.CODARTICULO = s.CODARTICULO
                 AND al.TALLA = s.TALLA
                 AND al.COLOR = s.COLOR
-                AND REPLACE(NULLIF(LTRIM(RTRIM(al.CODBARRAS2)), ''), ' ', '') = @sku
+                AND REPLACE(NULLIF(LTRIM(RTRIM(al.CODBARRAS2)), ''), ' ', '') = @barcode
           )
     `);
 
@@ -101,7 +101,7 @@ async function runShopifyFullSync(
     let fetched = 0;
     let processed = 0;
     let updated = 0;
-    let skippedNoSku = 0;
+    let skippedNoBarcode = 0;
     let skippedNoInventoryItem = 0;
     let errors = 0;
 
@@ -120,11 +120,11 @@ async function runShopifyFullSync(
         const runnableVariants = variants.filter((_, index) => pageStart + index >= fromOffset);
 
         await runWithConcurrency(runnableVariants, concurrency, async (variant: ShopifyStockVariant) => {
-            const sku = normalizeSku(variant.sku);
+            const barcode = normalizeBarcode(variant.barcode);
             processed++;
 
-            if (!sku) {
-                skippedNoSku++;
+            if (!barcode) {
+                skippedNoBarcode++;
                 return;
             }
 
@@ -134,14 +134,14 @@ async function runShopifyFullSync(
             }
 
             try {
-                const quantity = await sumStockBySku(pool, options.stockTable, sku, options.allowedWarehouses);
+                const quantity = await sumStockByBarcode(pool, options.stockTable, barcode, options.allowedWarehouses);
                 const ok = await gateway.syncStockForVariant(variant, quantity);
                 if (ok) updated++;
                 else skippedNoInventoryItem++;
             } catch (error) {
                 errors++;
                 console.error("❌ Error actualizando variante Shopify", {
-                    sku,
+                    barcode,
                     variantId: variant.id,
                     productId: variant.product?.legacyResourceId,
                     displayName: variant.displayName,
@@ -158,7 +158,7 @@ async function runShopifyFullSync(
             fetched,
             processed,
             updated,
-            skippedNoSku,
+            skippedNoBarcode,
             skippedNoInventoryItem,
             errors,
         });
@@ -171,7 +171,7 @@ async function runShopifyFullSync(
         fetched,
         processed,
         updated,
-        skippedNoSku,
+        skippedNoBarcode,
         skippedNoInventoryItem,
         errors,
     });

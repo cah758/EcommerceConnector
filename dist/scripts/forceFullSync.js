@@ -32,15 +32,15 @@ function extractMultilangName(nameField) {
         return String(lang.value).trim();
     return "";
 }
-const normalizeSku = (s) => String(s ?? "").trim().replace(/\s+/g, "");
-async function sumStockBySku(pool, stockTable, sku, allowedWarehouses) {
+const normalizeBarcode = (s) => String(s ?? "").trim().replace(/\s+/g, "");
+async function sumStockByBarcode(pool, stockTable, barcode, allowedWarehouses) {
     if (!allowedWarehouses.length)
         return 0;
-    const normalizedSku = normalizeSku(sku);
-    if (!normalizedSku)
+    const normalizedBarcode = normalizeBarcode(barcode);
+    if (!normalizedBarcode)
         return 0;
     const request = pool.request();
-    request.input("sku", mssql_1.default.VarChar(50), normalizedSku);
+    request.input("barcode", mssql_1.default.VarChar(50), normalizedBarcode);
     const warehouseParams = [];
     allowedWarehouses.forEach((warehouse, index) => {
         const paramName = `w${index}`;
@@ -58,7 +58,7 @@ async function sumStockBySku(pool, stockTable, sku, allowedWarehouses) {
               WHERE al.CODARTICULO = s.CODARTICULO
                 AND al.TALLA = s.TALLA
                 AND al.COLOR = s.COLOR
-                AND REPLACE(NULLIF(LTRIM(RTRIM(al.CODBARRAS2)), ''), ' ', '') = @sku
+                AND REPLACE(NULLIF(LTRIM(RTRIM(al.CODBARRAS2)), ''), ' ', '') = @barcode
           )
     `);
     const value = Number(result.recordset?.[0]?.stockTotal ?? 0);
@@ -74,7 +74,7 @@ async function runShopifyFullSync(pool, gateway, options) {
     let fetched = 0;
     let processed = 0;
     let updated = 0;
-    let skippedNoSku = 0;
+    let skippedNoBarcode = 0;
     let skippedNoInventoryItem = 0;
     let errors = 0;
     console.log(`🚀 Arrancando forceFullSync Shopify: pageSize=${pageSize} concurrency=${concurrency} offsetInicial=${fromOffset}`);
@@ -89,10 +89,10 @@ async function runShopifyFullSync(pool, gateway, options) {
         fetched += variants.length;
         const runnableVariants = variants.filter((_, index) => pageStart + index >= fromOffset);
         await (0, concurrency_1.runWithConcurrency)(runnableVariants, concurrency, async (variant) => {
-            const sku = normalizeSku(variant.sku);
+            const barcode = normalizeBarcode(variant.barcode);
             processed++;
-            if (!sku) {
-                skippedNoSku++;
+            if (!barcode) {
+                skippedNoBarcode++;
                 return;
             }
             if (!variant.inventoryItem?.id) {
@@ -100,7 +100,7 @@ async function runShopifyFullSync(pool, gateway, options) {
                 return;
             }
             try {
-                const quantity = await sumStockBySku(pool, options.stockTable, sku, options.allowedWarehouses);
+                const quantity = await sumStockByBarcode(pool, options.stockTable, barcode, options.allowedWarehouses);
                 const ok = await gateway.syncStockForVariant(variant, quantity);
                 if (ok)
                     updated++;
@@ -110,7 +110,7 @@ async function runShopifyFullSync(pool, gateway, options) {
             catch (error) {
                 errors++;
                 console.error("❌ Error actualizando variante Shopify", {
-                    sku,
+                    barcode,
                     variantId: variant.id,
                     productId: variant.product?.legacyResourceId,
                     displayName: variant.displayName,
@@ -125,7 +125,7 @@ async function runShopifyFullSync(pool, gateway, options) {
             fetched,
             processed,
             updated,
-            skippedNoSku,
+            skippedNoBarcode,
             skippedNoInventoryItem,
             errors,
         });
@@ -137,21 +137,21 @@ async function runShopifyFullSync(pool, gateway, options) {
         fetched,
         processed,
         updated,
-        skippedNoSku,
+        skippedNoBarcode,
         skippedNoInventoryItem,
         errors,
     });
 }
 async function main() {
-    const {
+    const { 
     // SQL Server
-    SQL_HOST = "192.168.0.19", SQL_PORT = "1433", SQL_DB = "TIENDASDROP_2022", SQL_USER = "tiendas", SQL_PASSWORD = "hs25w37i", SQL_ENCRYPT = "false", SQL_TRUST_CERT = "true",
+    SQL_HOST = "192.168.0.19", SQL_PORT = "1433", SQL_DB = "TIENDASDROP_2022", SQL_USER = "tiendas", SQL_PASSWORD = "hs25w37i", SQL_ENCRYPT = "false", SQL_TRUST_CERT = "true", 
     // PrestaShop
-    PRESTASHOP_BASE_URL = "https://thesouthwear.com/api", PRESTASHOP_API_KEY = "UW8W7WCXK6PAW2AEFSERLNU1KJKTBPG2", PRESTASHOP_SHOP_PASSWORD = "",
+    PRESTASHOP_BASE_URL = "https://thesouthwear.com/api", PRESTASHOP_API_KEY = "UW8W7WCXK6PAW2AEFSERLNU1KJKTBPG2", PRESTASHOP_SHOP_PASSWORD = "", 
     // almacenes permitidos
-    ALLOWED_WAREHOUSES = "A,A1,A2,A3,A4,A5,A6,A7,A8,A9", STOCK_TABLE = "dbo.STOCKS",
+    ALLOWED_WAREHOUSES = "A,A1,A2,A3,A4,A5,A6,A7,A8,A9", STOCK_TABLE = "dbo.STOCKS", 
     // rendimiento
-    PAGE_SIZE = "500", CONCURRENCY = "5",
+    PAGE_SIZE = "500", CONCURRENCY = "5", 
     // reanudar / limitar
     FROM_OFFSET = "0", MAX_PAGES = "0", } = process.env;
     const allowedWarehouses = parseCsvList(ALLOWED_WAREHOUSES);
