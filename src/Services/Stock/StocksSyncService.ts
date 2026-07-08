@@ -1,6 +1,6 @@
 // src/Services/Stock/StockSyncService.ts
 
-import { PrestashopStockGateway} from "../../Ecommerce/Prestashop/Gateway/PrestashopStockGateway";
+import type { EcommerceStockGateway } from "../../Ecommerce/Base/StockGateway";
 
 /**
  * Clave lógica de una "unidad de sincronización":
@@ -49,8 +49,8 @@ const keyToString = (k: StockKey) =>
  * - recibe "notificaciones" de cambios (eventos Debezium)
  * - hace debounce por clave (productId+talla+color)
  * - recalcula stock desde SQL
- * - resuelve combinación en PrestaShop
- * - actualiza stock en PrestaShop
+ * - resuelve variante/combinación en el ecommerce usando CODBARRAS2
+ * - actualiza stock en el ecommerce
  *
  * Fase 1:
  * - si la combinación no existe -> log y termina
@@ -62,7 +62,7 @@ export class StockSyncService {
 
     constructor(
         private sqlRepo: SqlStockRepository,
-        private psGateway: PrestashopStockGateway,
+        private ecommerceGateway: EcommerceStockGateway,
         private allowedWarehouses: Array<string | number>,
         private debounceMs = 400
     ) {}
@@ -128,46 +128,28 @@ export class StockSyncService {
         // Normalización defensiva: qty no negativa
         const finalQty = Number.isFinite(qty) ? Math.max(0, Math.trunc(qty)) : 0;
 
-        // 2) Resolver EAN13/CODBARRAS2 desde ARTICULOSLIN para evitar depender
-        //    del texto de color/talla de PrestaShop.
+        // 2) Resolver EAN13/CODBARRAS2 desde ARTICULOSLIN.
+        //    PrestaShop lo usa contra combination.ean13; Shopify contra variant.barcode.
         const barcode = await this.sqlRepo.findBarcodeForStockKey(key);
 
-        let combinationId: number | null = null;
+        // 3) Actualizar stock en el ecommerce seleccionado.
+        const updated = await this.ecommerceGateway.syncStockByBarcode({
+            productId: key.productId,
+            talla: key.talla,
+            color: key.color,
+            barcode,
+            quantity: finalQty,
+        });
 
-        if (barcode) {
-            combinationId = await this.psGateway.resolveCombinationIdByEan13(
-                key.productId,
-                barcode
-            );
-        }
-
-        // Fallback de compatibilidad: si no hay EAN13 o no se encuentra la combinación,
-        // usamos la lógica anterior por Talla/Color.
-        if (!combinationId) {
-            combinationId = await this.psGateway.resolveCombinationId(
-                key.productId,
-                key.talla,
-                key.color
-            );
-        }
-
-        // 3) Si no existe combinación (fase 1), log y terminar
-        if (!combinationId) {
-            console.warn("⚠️ Combinación NO existe en PrestaShop (fase 1: solo log)", {
+        if (!updated) {
+            console.warn("⚠️ Stock no sincronizado en ecommerce", {
+                platform: this.ecommerceGateway.platformName,
                 productId: key.productId,
                 talla: key.talla,
                 color: key.color,
                 barcode,
                 qty: finalQty,
             });
-            return;
         }
-
-        // 4) Actualizar stock en PrestaShop (el gateway gestiona si no hay stock_available)
-        await this.psGateway.updateCombinationStock(
-            key.productId,
-            combinationId,
-            finalQty
-        );
     }
 }

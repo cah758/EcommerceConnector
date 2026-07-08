@@ -37,8 +37,12 @@ async function main() {
     KAFKA_BROKERS = "192.168.5.198:29092", KAFKA_CLIENT_ID = "marketplace", KAFKA_GROUP_ID = "marketplace-grupodrop-es", KAFKA_TOPICS = "sincronizacion-conector-hermanos-pena.TIENDASDROP_2022.dbo.STOCKS", 
     // SQL Server
     SQL_HOST = "192.168.10.229", SQL_PORT = "1433", SQL_DB = "TIENDASDROP", SQL_USER = "dbzTiendasDrop", SQL_PASSWORD = "vago cemento abogado lingote poseer cama utopía tajo anillo opción dama galería", SQL_ENCRYPT = "false", SQL_TRUST_CERT = "true", 
+    // Ecommerce destino: prestashop | shopify
+    ECOMMERCE_PLATFORM = "prestashop", 
     // PrestaShop
     PRESTASHOP_BASE_URL = "https://thesouthwear.com/api", PRESTASHOP_API_KEY = "UW8W7WCXK6PAW2AEFSERLNU1KJKTBPG2", PRESTASHOP_SHOP_PASSWORD = "", 
+    // Shopify
+    SHOPIFY_SHOP_DOMAIN = "", SHOPIFY_BASE_URL = "", SHOPIFY_ACCESS_TOKEN = "", SHOPIFY_LOCATION_ID = "", 
     // Almacenes permitidos
     ALLOWED_WAREHOUSES = "A,A1,A2,A3,A4,A5,A6,A7,A8,A9", 
     // Debounce
@@ -48,8 +52,12 @@ async function main() {
     const allowedWarehouses = ALLOWED_WAREHOUSES.split(",")
         .map((s) => s.trim())
         .filter(Boolean);
-    if (!PRESTASHOP_BASE_URL || !PRESTASHOP_API_KEY) {
+    const ecommercePlatform = ECOMMERCE_PLATFORM.toLowerCase().trim();
+    if (ecommercePlatform === "prestashop" && (!PRESTASHOP_BASE_URL || !PRESTASHOP_API_KEY)) {
         throw new Error("Faltan PRESTASHOP_BASE_URL o PRESTASHOP_API_KEY en .env");
+    }
+    if (ecommercePlatform === "shopify" && (!(SHOPIFY_SHOP_DOMAIN || SHOPIFY_BASE_URL) || !SHOPIFY_ACCESS_TOKEN || !SHOPIFY_LOCATION_ID)) {
+        throw new Error("Faltan SHOPIFY_SHOP_DOMAIN/SHOPIFY_BASE_URL, SHOPIFY_ACCESS_TOKEN o SHOPIFY_LOCATION_ID en .env");
     }
     if (!SQL_PASSWORD) {
         throw new Error("Falta SQL_PASSWORD en .env");
@@ -74,48 +82,59 @@ async function main() {
     });
     console.log("✅ Conectado a SQL Server");
     // ============================
-    // 2) PrestaShop via EcommerceConnector
+    // 2) Ecommerce destino via EcommerceConnector
     // ============================
-    const ecommerce = new EcommerceConnector_1.EcommerceConnector("prestashop", PRESTASHOP_BASE_URL, PRESTASHOP_API_KEY, "");
-    const prestashop = ecommerce.getEcommerceApi();
-    // Resolver servicios por nombres (tolerante)
-    // Resolver servicios por nombres (tolerante)
-    const combinationService = pickService(prestashop, [
-        "combinations",
-        "combinationService",
-        "CombinationService",
-    ]);
-    const stockService = pickService(prestashop, [
-        "stocks", // ✅ tu nombre real
-        "stock",
-        "stockAvailables",
-        "stockService",
-        "StockService",
-    ]);
-    const productOptionService = pickService(prestashop, [
-        "productOptions", // ✅ tu nombre real
-        "productOptionService",
-        "ProductOptionService",
-    ]);
-    const productOptionValueService = pickService(prestashop, [
-        "productValues", // ✅ tu nombre real
-        "productOptionValues",
-        "productOptionValueService",
-        "ProductOptionValueService",
-    ]);
-    // Verificación MVP
-    if (!combinationService || !stockService || !productOptionService || !productOptionValueService) {
-        console.error("❌ No he podido localizar todos los services necesarios en prestashop = ecommerce.getEcommerceApi()");
-        console.error("Servicios encontrados:", Object.keys(prestashop ?? {}));
-        console.error("Necesito (con algún nombre equivalente): combinations, stock, productOptions, productOptionValues");
-        process.exit(1);
+    let stockGateway;
+    if (ecommercePlatform === "prestashop") {
+        const ecommerce = new EcommerceConnector_1.EcommerceConnector("prestashop", PRESTASHOP_BASE_URL, PRESTASHOP_API_KEY, PRESTASHOP_SHOP_PASSWORD);
+        const prestashop = ecommerce.getEcommerceApi();
+        // Resolver servicios por nombres (tolerante)
+        const combinationService = pickService(prestashop, [
+            "combinations",
+            "combinationService",
+            "CombinationService",
+        ]);
+        const stockService = pickService(prestashop, [
+            "stocks", // ✅ tu nombre real
+            "stock",
+            "stockAvailables",
+            "stockService",
+            "StockService",
+        ]);
+        const productOptionService = pickService(prestashop, [
+            "productOptions", // ✅ tu nombre real
+            "productOptionService",
+            "ProductOptionService",
+        ]);
+        const productOptionValueService = pickService(prestashop, [
+            "productValues", // ✅ tu nombre real
+            "productOptionValues",
+            "productOptionValueService",
+            "ProductOptionValueService",
+        ]);
+        // Verificación MVP
+        if (!combinationService || !stockService || !productOptionService || !productOptionValueService) {
+            console.error("❌ No he podido localizar todos los services necesarios en prestashop = ecommerce.getEcommerceApi()");
+            console.error("Servicios encontrados:", Object.keys(prestashop ?? {}));
+            console.error("Necesito (con algún nombre equivalente): combinations, stock, productOptions, productOptionValues");
+            process.exit(1);
+        }
+        stockGateway = new PrestashopStockGateway_1.PrestashopStockGateway(combinationService, stockService, productOptionService, productOptionValueService);
     }
-    const psGateway = new PrestashopStockGateway_1.PrestashopStockGateway(combinationService, stockService, productOptionService, productOptionValueService);
+    else if (ecommercePlatform === "shopify") {
+        const ecommerce = new EcommerceConnector_1.EcommerceConnector("shopify", SHOPIFY_BASE_URL || SHOPIFY_SHOP_DOMAIN, SHOPIFY_ACCESS_TOKEN, SHOPIFY_LOCATION_ID);
+        const shopify = ecommerce.getEcommerceApi();
+        stockGateway = shopify.stockGateway;
+    }
+    else {
+        throw new Error(`ECOMMERCE_PLATFORM no soportado: ${ECOMMERCE_PLATFORM}`);
+    }
+    console.log("✅ Ecommerce destino configurado:", stockGateway.platformName);
     // ============================
     // 3) Repositorio SQL + SyncService
     // ============================
     const sqlRepo = new StockRepository_1.StockRepository(pool);
-    const syncService = new StocksSyncService_1.StockSyncService(sqlRepo, psGateway, allowedWarehouses, Number(STOCK_DEBOUNCE_MS));
+    const syncService = new StocksSyncService_1.StockSyncService(sqlRepo, stockGateway, allowedWarehouses, Number(STOCK_DEBOUNCE_MS));
     // ============================
     // 4) Kafka Consumer
     // ============================

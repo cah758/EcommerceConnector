@@ -27,6 +27,7 @@ class PrestashopStockGateway {
     stockService;
     productOptionService;
     productOptionValueService;
+    platformName = "prestashop";
     // Cachés para rendimiento
     groupIdCache = new Map(); // "Talla" -> id_product_option
     valueIdCache = new Map(); // `${groupId}|${value}` -> id_product_option_value
@@ -103,6 +104,29 @@ class PrestashopStockGateway {
             matches,
         });
         return null;
+    }
+    async syncStockByBarcode(input) {
+        let combinationId = null;
+        if (input.barcode) {
+            combinationId = await this.resolveCombinationIdByEan13(input.productId, input.barcode);
+        }
+        // Fallback de compatibilidad: si no hay EAN13 o no se encuentra la combinación,
+        // usamos la lógica anterior por Talla/Color.
+        if (!combinationId) {
+            combinationId = await this.resolveCombinationId(input.productId, input.talla, input.color);
+        }
+        if (!combinationId) {
+            node_console_1.default.warn("⚠️ Combinación NO existe en PrestaShop (fase 1: solo log)", {
+                productId: input.productId,
+                talla: input.talla,
+                color: input.color,
+                barcode: input.barcode,
+                qty: input.quantity,
+            });
+            return false;
+        }
+        await this.updateCombinationStock(input.productId, combinationId, input.quantity);
+        return true;
     }
     /**
      * Actualiza quantity para la combinación (stock_availables)
